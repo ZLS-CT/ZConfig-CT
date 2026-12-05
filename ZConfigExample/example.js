@@ -1,3 +1,4 @@
+import "../ZConfig/globalConfig"
 import { ZConfigSettings } from "../ZConfig/index.js"
 import * as ZRenderLib from "../ZRenderLib/index"
 
