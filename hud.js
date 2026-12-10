@@ -203,8 +203,6 @@ function clampHudToScreen(hud, screenWidth, screenHeight) {
 }
 
 hudGui.registerDraw((drawContext, mx, my, partialTicks) => {
-    [drawContext, mx, my, partialTicks] = ZRenderLib.FixGUIRenderValues(drawContext, mx, my, partialTicks)
-
     const screenSize = ZRenderLib.getScreenSize()
     const screenWidth = screenSize.width
     const screenHeight = screenSize.height
@@ -215,10 +213,10 @@ hudGui.registerDraw((drawContext, mx, my, partialTicks) => {
 
     ZRenderLib.drawRectRGBA(drawContext, 0, 0, screenWidth, screenHeight, 0, 0, 0, 100)
     for (let i = 0; i < screenWidth / backgroundLineSpacing; i++) {
-        ZRenderLib.drawRectRGBA(drawContext, i * backgroundLineSpacing - 1, 0, 1, screenHeight, ...backgroundLineColor)
+        ZRenderLib.drawRect(drawContext, i * backgroundLineSpacing - 1, 0, 1, screenHeight, backgroundLineColor)
     }
     for (let i = 0; i < screenHeight / backgroundLineSpacing; i++) {
-        ZRenderLib.drawRectRGBA(drawContext, 0, i * backgroundLineSpacing - 1, screenWidth, 1, ...backgroundLineColor)
+        ZRenderLib.drawRect(drawContext, 0, i * backgroundLineSpacing - 1, screenWidth, 1, backgroundLineColor)
     }
 
     let hoveredHud = null
@@ -281,8 +279,8 @@ hudGui.registerDraw((drawContext, mx, my, partialTicks) => {
         if (hud.onDraw) {
             hud.onDraw(drawContext, hud.title, hud.x, hud.y, hudWidth, hudHeight, hud.scaleX, hud.scaleY, isHovered, isSelected)
         } else {
-            ZRenderLib.drawRectRGBA(drawContext, hud.x, hud.y, hudWidth, hudHeight, ...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100)
-            ZRenderLib.drawGUIStringRGBA(drawContext, hud.title, hud.x, hud.y, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+            ZRenderLib.drawRect(drawContext, hud.x, hud.y, hudWidth, hudHeight, [...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100])
+            ZRenderLib.drawGUIString(drawContext, hud.title, hud.x, hud.y, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
         }
 
         // Draw snap lines
@@ -341,9 +339,9 @@ hudGui.registerDraw((drawContext, mx, my, partialTicks) => {
         }
     }
 
-    ZRenderLib.drawRoundedRectRGBA(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonSize + doubleInsetSpacing, buttonSize + doubleInsetSpacing, 8, ...Variables.globalColors.tertiary)
-    ZRenderLib.drawRoundedRectRGBA(drawContext, buttonX, buttonY, buttonSize, buttonSize, 7, ...buttonColor)
-    ZRenderLib.drawImageRGBA(drawContext, Variables.backIcon, buttonX + 4, buttonY + 4, buttonSize - buttonPadding, buttonSize - buttonPadding, ...Variables.globalColors.text)
+    ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonSize + doubleInsetSpacing, buttonSize + doubleInsetSpacing, 8, Variables.globalColors.tertiary)
+    ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonSize, buttonSize, 7, buttonColor)
+    ZRenderLib.drawImage(drawContext, Variables.backIcon, buttonX + 4, buttonY + 4, buttonSize - buttonPadding, buttonSize - buttonPadding, Variables.globalColors.text)
     if (ZKeys.isEscapeDown()) {
         closeGUI = true
     }

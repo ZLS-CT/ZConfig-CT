@@ -1,6 +1,5 @@
 import { ZConfigSettings } from "./index.js"
 import {
-    isLegacy,
     modulesFolderPath,
     registerNewCommand,
     createCommandHandler,
@@ -14,16 +13,13 @@ import {
 import * as Variables from "./variables"
 import * as Utils from "./utils"
 
-let cLiteral, cArgument, cString, cExec, cBool, cInteger, cGreedyString = null
-if (!isLegacy) {
-    cLiteral = Commands.literal
-    cArgument = Commands.argument
-    cString = Commands.string
-    cExec = Commands.exec
-    cBool = Commands.bool
-    cInteger = Commands.integer
-    cGreedyString = Commands.greedyString
-}
+const cLiteral = Commands.literal
+const cArgument = Commands.argument
+const cString = Commands.string
+const cExec = Commands.exec
+const cBool = Commands.bool
+const cInteger = Commands.integer
+const cGreedyString = Commands.greedyString
 
 const SetColorPreset = (presetName) => {
     const colorPreset = Variables.GetAllPresets()[presetName]
@@ -210,7 +206,6 @@ export const decodePreset = (str) => {
 
     registerNewCommand(
         commandName,
-        (...args) => { createCommandHandler(commands, ...args) },
         () => {
             Object.keys(commands).forEach((literalName) => {
                 if (literalName.startsWith("_")) return
@@ -327,7 +322,6 @@ function Command_HandleDeletePreset(presetName) {
 
     registerNewCommand(
         commandName,
-        (...args) => { createCommandHandler(commands, ...args) },
         () => {
             cArgument("presetName", cString(), () => {
                 cExec(({ presetName }) => {
@@ -360,7 +354,6 @@ function Command_HandleDeletePreset(presetName) {
 
     registerNewCommand(
         commandName,
-        (...args) => { createCommandHandler(commands, ...args) },
         () => {
             cArgument("presetData", cString(), () => {
                 cArgument("overwrite", cBool(), () => {

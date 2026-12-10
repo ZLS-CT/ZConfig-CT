@@ -1,5 +1,5 @@
 import * as ZRenderLib from "../ZRenderLib/index"
-import { modulesFolderPath, gameVersion } from "ZCore"
+import { modulesFolderPath, isNullOrUndefined } from "ZCore"
 
 import * as Variables from "./variables"
 import * as Utils from "./utils"
@@ -50,9 +50,6 @@ const GetElementDescription = (element) => {
 }
 
 export class ZConfigSettings {
-    isNullOrUndefined = (item) => {
-        return (item == undefined || item == null)
-    }
     autosave(saveIntervalMinutes) {
         register("step", () => this.data.save()).setDelay(60 * saveIntervalMinutes)
         register("gameUnload", () => this.data.save())
@@ -213,6 +210,7 @@ export class ZConfigSettings {
             throw new Error("addGroupSorter parameter sortingFunction must be a function")
         }
         this.data.groupSorter = sortingFunction
+        this._layoutCache = null
         return this
     }
     addCategorySorter(sortingFunction) {
@@ -220,6 +218,7 @@ export class ZConfigSettings {
             throw new Error("addCategorySorter parameter sortingFunction must be a function")
         }
         this.data.categorySorter = sortingFunction
+        this._layoutCache = null
         return this
     }
     addSubcategorySorter(sortingFunction) {
@@ -227,6 +226,7 @@ export class ZConfigSettings {
             throw new Error("addSubcategorySorter parameter sortingFunction must be a function")
         }
         this.data.subcategorySorter = sortingFunction
+        this._layoutCache = null
         return this
     }
     addSettingSorter(sortingFunction) {
@@ -234,7 +234,98 @@ export class ZConfigSettings {
             throw new Error("addSettingSorter parameter sortingFunction must be a function")
         }
         this.data.settingSorter = sortingFunction
+        this._layoutCache = null
         return this
+    }
+
+    _buildSortedSubcategories(subcategoriesObj) {
+        if (!subcategoriesObj) return []
+        const subEntries = Object.entries(subcategoriesObj)
+        if (this.data.subcategorySorter) {
+            subEntries.sort((a, b) => this.data.subcategorySorter(a, b))
+        }
+        const settingSorter = this.data.settingSorter
+        const result = []
+        for (let s = 0; s < subEntries.length; s++) {
+            const subName = subEntries[s][0]
+            const subData = subEntries[s][1]
+            const elements = Object.values(subData.elements)
+            if (settingSorter) {
+                elements.sort((a, b) => settingSorter(a, b))
+            } else {
+                elements.sort((a, b) => a.orderIndex - b.orderIndex)
+            }
+            const trimmedName = subName.trim()
+            result.push({
+                name: subName,
+                trimmedName: trimmedName,
+                trimmedNameWidth: trimmedName !== "default" ? ZRenderLib.getStringWidth(trimmedName) : 0,
+                data: subData,
+                elements: elements,
+            })
+        }
+        return result
+    }
+
+    _getLayoutCache() {
+        if (this._layoutCache) return this._layoutCache
+        const categoryPadding = 6
+        const groupEntries = Object.entries(this.data.groups)
+        const totalGroupCount = groupEntries.length
+        if (this.data.groupSorter) {
+            groupEntries.sort((a, b) => this.data.groupSorter(a, b))
+        }
+        let categoryWidth = Math.max(128, Utils.getLongest(Object.keys(this.data.groups)).width)
+        const groups = []
+        const hudElements = []
+        const categorySubMap = new Map()
+        for (let g = 0; g < groupEntries.length; g++) {
+            const groupName = groupEntries[g][0]
+            const groupData = groupEntries[g][1]
+            const groupCatKeys = Object.keys(groupData)
+            const groupLongest = Utils.getLongest(groupCatKeys).width + categoryPadding * 5
+            if (groupLongest > categoryWidth) categoryWidth = groupLongest
+            if (groupName == "default") continue
+
+            const catEntries = Object.entries(groupData)
+            if (this.data.categorySorter) {
+                catEntries.sort((a, b) => this.data.categorySorter(a, b))
+            }
+            const categories = []
+            for (let c = 0; c < catEntries.length; c++) {
+                const catName = catEntries[c][0]
+                const catData = catEntries[c][1]
+                if (catName == "default" || !catData.subcategories) continue
+                const subcategories = this._buildSortedSubcategories(catData.subcategories)
+                categorySubMap.set(catData, subcategories)
+                for (let s = 0; s < subcategories.length; s++) {
+                    const elems = subcategories[s].elements
+                    for (let e = 0; e < elems.length; e++) {
+                        if (elems[e].hudData) hudElements.push(elems[e])
+                    }
+                }
+                categories.push({
+                    name: catName,
+                    trimmedName: catName.trim(),
+                    label: `» ${catName.trim()}`,
+                    data: catData,
+                    subcategories: subcategories,
+                })
+            }
+            groups.push({
+                name: groupName,
+                label: `${groupName.trim()} »`,
+                categories: categories,
+            })
+        }
+        this._layoutCache = {
+            totalGroupCount,
+            categoryWidth,
+            groups,
+            hudElements,
+            categorySubMap,
+        }
+        return this._layoutCache
     }
 
     buildSearchIndex() {
@@ -406,8 +497,6 @@ export class ZConfigSettings {
         })
 
         this.gui.registerDraw((drawContext, mx, my, ticks) => {
-            [drawContext, mx, my, ticks] = Utils.FixGUIRenderValues(drawContext, mx, my, ticks)
-
             let tooltip
             for (let section of scroll) {
                 section.scroll += (section.buffer - section.scroll) * ((Date.now() - section.time) / 48)
@@ -452,13 +541,8 @@ export class ZConfigSettings {
             }
 
             const categoryPadding = 6
-            const categoryWidth = Math.max(
-                128,
-                Utils.getLongest(Object.keys(this.data.groups)).width,
-                ...Object.values(this.data.groups).map(
-                    group => Utils.getLongest(Object.keys(group)).width + categoryPadding * 5
-                )
-            )
+            const layout = this._getLayoutCache()
+            const categoryWidth = layout.categoryWidth
 
             scroll[2].x = 0
             scroll[1].x = iconWidth
@@ -469,19 +553,30 @@ export class ZConfigSettings {
             const titleBarY = titleHeight - moduleTitleHeight
             const titleText = this.moduleName.trim()
             const moduleTitleWidth = ZRenderLib.getStringWidth(titleText)
+            const textShadow = Variables.globalConfig.globalTextShadow
+            const cPrimary = colors.primary
+            const cSecondary = colors.secondary
+            const cTertiary = colors.tertiary
+            const cDarker = colors.darker
+            const cDark = colors.dark
+            const cLight = colors.light
+            const cBright = colors.bright
+            const cTransparent = colors.transparent
+            const cText = colors.text
+            const cSecondaryText = colors.secondaryText
 
             if (Variables.globalConfig.globalFullscreen) {
                 // Outline
-                ZRenderLib.drawRectRGBA(drawContext, iconWidth - insetSpacing, titleBarY - insetSpacing, width + doubleInsetSpacing, height + moduleTitleHeight + doubleInsetSpacing, ...colors.primary)
+                ZRenderLib.drawRect(drawContext, iconWidth - insetSpacing, titleBarY - insetSpacing, width + doubleInsetSpacing, height + moduleTitleHeight + doubleInsetSpacing, cPrimary)
 
                 // Sidebar background
-                ZRenderLib.drawRectRGBA(drawContext, iconWidth, titleBarY + moduleTitleHeight, categoryWidth - 1, height, ...colors.secondary)
+                ZRenderLib.drawRect(drawContext, iconWidth, titleBarY + moduleTitleHeight, categoryWidth - 1, height, cSecondary)
 
                 // Main content background
-                ZRenderLib.drawRectRGBA(drawContext, iconWidth + categoryWidth, titleBarY + moduleTitleHeight, width - categoryWidth, height, ...colors.darker)
+                ZRenderLib.drawRect(drawContext, iconWidth + categoryWidth, titleBarY + moduleTitleHeight, width - categoryWidth, height, cDarker)
 
                 // Draw title bar
-                ZRenderLib.drawRectRGBA(drawContext, titleBarX, titleBarY, width, moduleTitleHeight - 1, ...colors.secondary)
+                ZRenderLib.drawRect(drawContext, titleBarX, titleBarY, width, moduleTitleHeight - 1, cSecondary)
             } else {
                 // Darken Background
                 if (Variables.globalConfig.globalDarkenBackground) {
@@ -489,16 +584,16 @@ export class ZConfigSettings {
                 }
 
                 // Outline
-                ZRenderLib.drawRoundedRectRGBA(drawContext, iconWidth - insetSpacing, titleBarY - insetSpacing, width + doubleInsetSpacing, height + moduleTitleHeight + doubleInsetSpacing, 8, ...colors.primary)
+                ZRenderLib.drawRoundedRect(drawContext, iconWidth - insetSpacing, titleBarY - insetSpacing, width + doubleInsetSpacing, height + moduleTitleHeight + doubleInsetSpacing, 8, cPrimary)
 
                 // Sidebar background
-                ZRenderLib.drawRoundedRectRGBA(drawContext, iconWidth, titleBarY + moduleTitleHeight, categoryWidth - 1, height, 7, ...colors.secondary, [ZRenderLib.FlattenRoundedRectCorner.TOP_LEFT, ZRenderLib.FlattenRoundedRectCorner.TOP_RIGHT, ZRenderLib.FlattenRoundedRectCorner.BOTTOM_RIGHT])
+                ZRenderLib.drawRoundedRect(drawContext, iconWidth, titleBarY + moduleTitleHeight, categoryWidth - 1, height, 7, cSecondary, ZRenderLib.FlattenRoundedRectCorner.TOP_LEFT | ZRenderLib.FlattenRoundedRectCorner.TOP_RIGHT | ZRenderLib.FlattenRoundedRectCorner.BOTTOM_RIGHT)
 
                 // Main content background
-                ZRenderLib.drawRoundedRectRGBA(drawContext, iconWidth + categoryWidth, titleBarY + moduleTitleHeight, width - categoryWidth, height, 7, ...colors.darker, [ZRenderLib.FlattenRoundedRectCorner.TOP_LEFT, ZRenderLib.FlattenRoundedRectCorner.TOP_RIGHT, ZRenderLib.FlattenRoundedRectCorner.BOTTOM_LEFT])
+                ZRenderLib.drawRoundedRect(drawContext, iconWidth + categoryWidth, titleBarY + moduleTitleHeight, width - categoryWidth, height, 7, cDarker, ZRenderLib.FlattenRoundedRectCorner.TOP_LEFT | ZRenderLib.FlattenRoundedRectCorner.TOP_RIGHT | ZRenderLib.FlattenRoundedRectCorner.BOTTOM_LEFT)
 
                 // Draw title bar
-                ZRenderLib.drawRoundedRectRGBA(drawContext, titleBarX, titleBarY, width, moduleTitleHeight - 1, 7, ...colors.secondary, [ZRenderLib.FlattenRoundedRectCorner.BOTTOM_LEFT, ZRenderLib.FlattenRoundedRectCorner.BOTTOM_RIGHT])
+                ZRenderLib.drawRoundedRect(drawContext, titleBarX, titleBarY, width, moduleTitleHeight - 1, 7, cSecondary, ZRenderLib.BOTTOM_FLAT_CORNERS)
             }
 
             // Draw search bar
@@ -530,13 +625,13 @@ export class ZConfigSettings {
                 }
 
                 // Draw back button
-                ZRenderLib.drawRoundedRectRGBA(drawContext, backButtonX - insetSpacing, backButtonY - insetSpacing, backButtonSize + doubleInsetSpacing, backButtonSize + doubleInsetSpacing, 4, ...colors.tertiary)
-                ZRenderLib.drawRoundedRectRGBA(drawContext, backButtonX, backButtonY, backButtonSize, backButtonSize, 3, ...backButtonColor)
-                ZRenderLib.drawImageRGBA(drawContext, Variables.backIcon, backButtonX + 2, backButtonY + 2, 8, 8, ...colors.text)
+                ZRenderLib.drawRoundedRect(drawContext, backButtonX - insetSpacing, backButtonY - insetSpacing, backButtonSize + doubleInsetSpacing, backButtonSize + doubleInsetSpacing, 4, colors.tertiary)
+                ZRenderLib.drawRoundedRect(drawContext, backButtonX, backButtonY, backButtonSize, backButtonSize, 3, backButtonColor)
+                ZRenderLib.drawImage(drawContext, Variables.backIcon, backButtonX + 2, backButtonY + 2, 8, 8, colors.text)
             }
 
             // Draw menu title
-            ZRenderLib.drawGUIStringRGBA(drawContext, titleText, ((titleBarX + insetSpacing + searchBarX + backButtonDisplacement) / 2) - moduleTitleWidth / 2, titleBarY + (moduleTitleHeight - 8) / 2, ...colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+            ZRenderLib.drawGUIString(drawContext, titleText, ((titleBarX + insetSpacing + searchBarX + backButtonDisplacement) / 2) - moduleTitleWidth / 2, titleBarY + (moduleTitleHeight - 8) / 2, colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
             let searchbarColor = colors.darker
             let searchbarMouseOver = Utils.isMouseover(mx, my, searchBarX, searchBarY, searchBarWidth, searchBarHeight)
@@ -547,11 +642,11 @@ export class ZConfigSettings {
                 searchbarColor = colors.dark
             }
 
-            ZRenderLib.drawRoundedRectRGBA(drawContext, searchBarX - insetSpacing, searchBarY - insetSpacing, searchBarWidth + doubleInsetSpacing, searchBarHeight + doubleInsetSpacing, 3, ...colors.tertiary)
-            ZRenderLib.drawRoundedRectRGBA(drawContext, searchBarX, searchBarY, searchBarWidth, searchBarHeight, 2, ...searchbarColor)
+            ZRenderLib.drawRoundedRect(drawContext, searchBarX - insetSpacing, searchBarY - insetSpacing, searchBarWidth + doubleInsetSpacing, searchBarHeight + doubleInsetSpacing, 3, colors.tertiary)
+            ZRenderLib.drawRoundedRect(drawContext, searchBarX, searchBarY, searchBarWidth, searchBarHeight, 2, searchbarColor)
 
             searchBar.draw(drawContext, searchBarX + 4, searchBarY + 2, width - 8, searchBarHeight / 2, 0)
-            ZRenderLib.drawImageRGBA(drawContext, searchIcon, searchBarX + searchBarWidth - 12, searchBarY + (searchBarHeight - 8) / 2, 8, 8, ...colors.text)
+            ZRenderLib.drawImage(drawContext, searchIcon, searchBarX + searchBarWidth - 12, searchBarY + (searchBarHeight - 8) / 2, 8, 8, colors.text)
 
             // Draw Global Settings Button
             let sidebarButtonCount = 0
@@ -573,34 +668,26 @@ export class ZConfigSettings {
                 let globalSettingsButtonTextColor = colors.text
                 if (Utils.isMouseover(mx, my, sidebarButtonX - doubleInsetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth - sidebarButtonPaddingX + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing)) {
                     globalSettingsButtonColor = colors.light
-                    globalSettingsButtonTextColor = ZRenderLib.getRGBAColorList255(ZRenderLib.YELLOW)
+                    globalSettingsButtonTextColor = ZRenderLib.YELLOW
                     if (Utils.isLeftMouseButtonClicked()) {
                         Variables.globalConfig.lastOpenedGUI = this.gui
                         Variables.globalConfig.gui?.open()
                     }
                 }
 
-                ZRenderLib.drawRoundedRectRGBA(drawContext, sidebarButtonX - insetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing, 4, ...colors.tertiary)
-                ZRenderLib.drawRoundedRectRGBA(drawContext, sidebarButtonX, lastSidebarButtonY, sidebarButtonWidth + 1, sidebarButtonHeight, 3, ...globalSettingsButtonColor)
-                ZRenderLib.drawGUIStringRGBA(drawContext, globalSettingsButtonText, sidebarButtonX + (sidebarButtonWidth + 1) / 2 - globalSettingsButtonTextWidth / 2, lastSidebarButtonY + 2, ...globalSettingsButtonTextColor, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                ZRenderLib.drawRoundedRect(drawContext, sidebarButtonX - insetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing, 4, colors.tertiary)
+                ZRenderLib.drawRoundedRect(drawContext, sidebarButtonX, lastSidebarButtonY, sidebarButtonWidth + 1, sidebarButtonHeight, 3, globalSettingsButtonColor)
+                ZRenderLib.drawGUIString(drawContext, globalSettingsButtonText, sidebarButtonX + (sidebarButtonWidth + 1) / 2 - globalSettingsButtonTextWidth / 2, lastSidebarButtonY + 2, globalSettingsButtonTextColor, 1, false, Variables.globalConfig.globalTextShadow, 512)
             }
 
             let showEditHudButton = false
-            Object.entries(this.data.groups).forEach(([groupName, groupData]) => {
-                if (groupName == "default") return
-                Object.values(groupData).some(categoryData => {
-                    if (!categoryData.subcategories) return false
-                    return Object.values(categoryData.subcategories).some(subcategory =>
-                        Object.values(subcategory.elements).some(element => {
-                            if (!this.IsElementHidden(element)) {
-                                if (element.hudData) {
-                                    showEditHudButton = true
-                                }
-                            }
-                        })
-                    )
-                })
-            })
+            const hudElems = layout.hudElements
+            for (let hi = 0; hi < hudElems.length; hi++) {
+                if (!this.IsElementHidden(hudElems[hi])) {
+                    showEditHudButton = true
+                    break
+                }
+            }
 
             // Draw Edit HUD button
             const editHudText = "Edit HUD"
@@ -614,7 +701,7 @@ export class ZConfigSettings {
 
                 if (Utils.isMouseover(mx, my, sidebarButtonX - doubleInsetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing)) {
                     editHudButtonColor = colors.light
-                    editHudButtonTextColor = ZRenderLib.getRGBAColorList255(ZRenderLib.YELLOW)
+                    editHudButtonTextColor = ZRenderLib.YELLOW
                     if (Utils.isLeftMouseButtonClicked()) {
                         Hud.openHudGui(currentOpenedGUI)
                         return
@@ -622,103 +709,105 @@ export class ZConfigSettings {
                 }
 
                 // Draw button
-                ZRenderLib.drawRoundedRectRGBA(drawContext, sidebarButtonX - insetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing, 4, ...colors.tertiary)
-                ZRenderLib.drawRoundedRectRGBA(drawContext, sidebarButtonX, lastSidebarButtonY, sidebarButtonWidth + 1, sidebarButtonHeight, 3, ...editHudButtonColor)
-                ZRenderLib.drawGUIStringRGBA(drawContext, editHudText, sidebarButtonX + (sidebarButtonWidth + 1) / 2 - editHudTextWidth / 2, lastSidebarButtonY + 2, ...editHudButtonTextColor, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                ZRenderLib.drawRoundedRect(drawContext, sidebarButtonX - insetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing, 4, colors.tertiary)
+                ZRenderLib.drawRoundedRect(drawContext, sidebarButtonX, lastSidebarButtonY, sidebarButtonWidth + 1, sidebarButtonHeight, 3, editHudButtonColor)
+                ZRenderLib.drawGUIString(drawContext, editHudText, sidebarButtonX + (sidebarButtonWidth + 1) / 2 - editHudTextWidth / 2, lastSidebarButtonY + 2, editHudButtonTextColor, 1, false, Variables.globalConfig.globalTextShadow, 512)
             }
 
             // Draw button divider
             const dividerWidth = 0.95
-            ZRenderLib.drawRectRGBA(drawContext, sidebarButtonX + sidebarButtonWidth * (1 - dividerWidth) / 2, lastSidebarButtonY - sidebarButtonPaddingY, sidebarButtonWidth * dividerWidth, 1, ...colors.bright)
+            ZRenderLib.drawRect(drawContext, sidebarButtonX + sidebarButtonWidth * (1 - dividerWidth) / 2, lastSidebarButtonY - sidebarButtonPaddingY, sidebarButtonWidth * dividerWidth, 1, colors.bright)
 
-            let scissorYOffset = 0
-            if (gameVersion >= 12109) { // Not sure what version it starts
-                scissorYOffset = 21
-            }
             const sidebarScissorX = iconWidth
             const sidebarScissorY = titleHeight
             const sidebarScissorWidth = categoryWidth
             const sidebarScissorHeight = (lastSidebarButtonY - sidebarButtonPaddingY) - sidebarScissorY
-            if (Variables.globalConfig.globalOptionScissor) {
-                ZRenderLib.enableScaledScissor(drawContext, sidebarScissorX, sidebarScissorY + scissorYOffset, sidebarScissorWidth, sidebarScissorHeight)
+            const sidebarScissorEnabled = Variables.globalConfig.globalOptionScissor
+            if (sidebarScissorEnabled) {
+                ZRenderLib.enableScaledScissor(drawContext, sidebarScissorX, sidebarScissorY, sidebarScissorWidth, sidebarScissorHeight)
             }
 
             i = 0
             // Draw sidebar groups
-            const totalGroupCount = Object.keys(this.data.groups).length
+            const totalGroupCount = layout.totalGroupCount
             let currentGroupCount = 0
-            Object.entries(this.data.groups).sort((a, b) => {
-                if (this.data.groupSorter) {
-                    return this.data.groupSorter(a, b)
+            const sidebarScroll = scroll[1].scroll
+            const sidebarBottomY = sidebarScissorY + sidebarScissorHeight
+            const layoutGroups = layout.groups
+            const selectedCatName = this.selectedCategory ? this.selectedCategory[0] : null
+            const sidebarRowWidth = categoryWidth - categoryPadding * 3
+            const sidebarBaseX = iconWidth + categoryPadding
+            for (let g = 0; g < layoutGroups.length; g++) {
+                const groupEntry = layoutGroups[g]
+                const groupCats = groupEntry.categories
+                const visibleCats = []
+                for (let c = 0; c < groupCats.length; c++) {
+                    const catEntry = groupCats[c]
+                    const subs = catEntry.subcategories
+                    let catVisible = false
+                    for (let s = 0; s < subs.length && !catVisible; s++) {
+                        const elems = subs[s].elements
+                        for (let e = 0; e < elems.length; e++) {
+                            if (!this.IsElementHidden(elems[e])) {
+                                catVisible = true
+                                break
+                            }
+                        }
+                    }
+                    if (catVisible) visibleCats.push(catEntry)
                 }
-                return 0
-            }).forEach(([groupName, groupData]) => {
-                if (groupName == "default") return
-                const groupHasVisibleElements = Object.values(groupData).some(categoryData => {
-                    if (!categoryData.subcategories) return false
-                    return Object.values(categoryData.subcategories).some(subcategory =>
-                        Object.values(subcategory.elements).some(element => {
-                            return !this.IsElementHidden(element)
-                        })
-                    )
-                })
-                if (!groupHasVisibleElements) return
+                if (visibleCats.length === 0) continue
 
                 currentGroupCount++
-                let rX = iconWidth + categoryPadding
-                let rY = titleHeight + categoryPadding + i * 16 + scroll[1].scroll
-                ZRenderLib.drawGUIStringRGBA(drawContext, `${groupName.trim()} »`, rX + 4, rY, ...colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                const rX = sidebarBaseX
+                const rY = titleHeight + categoryPadding + i * 16 + sidebarScroll
+                if (rY + 14 > sidebarScissorY && rY < sidebarBottomY) {
+                    ZRenderLib.drawGUIString(drawContext, groupEntry.label, rX + 4, rY, cText, 1, false, textShadow, 512)
+                }
                 i++
 
                 // Draw sidebar categories
-                Object.entries(groupData).sort((a, b) => {
-                    if (this.data.categorySorter) {
-                        return this.data.categorySorter(a, b)
-                    }
-                    return 0
-                }).forEach(([categoryName, categoryData]) => {
-                    if (categoryName == "default") return
-                    if (!categoryData.subcategories) return
-
-                    const categoryHasVisibleElements = Object.values(categoryData.subcategories).some(subcategory =>
-                        Object.values(subcategory.elements).some(element => !this.IsElementHidden(element))
-                    )
-                    if (!categoryHasVisibleElements) return
-
-                    let rrX = rX + categoryPadding
-                    let rrY = titleHeight + categoryPadding + i * 16 + scroll[1].scroll
-                    let isSelected = this.selectedCategory[0] == categoryName
-                    let mouseOver = Utils.isMouseover(mx, my, rrX, rrY, categoryWidth - categoryPadding * 3, 14)
-                    let hoverColor = null
-                    if (mouseOver) {
-                        if (Utils.isLeftMouseButtonClicked()) {
-                            this.selectedCategory = [categoryName, categoryData]
-                            this.selectedOption = null
-                            this.selectedSettings = null
-                            scroll[0].buffer = 0
+                for (let c = 0; c < visibleCats.length; c++) {
+                    const catEntry = visibleCats[c]
+                    const rrX = rX + categoryPadding
+                    const rrY = titleHeight + categoryPadding + i * 16 + sidebarScroll
+                    if (rrY + 14 > sidebarScissorY && rrY - 2 < sidebarBottomY) {
+                        const isSelected = selectedCatName == catEntry.name
+                        const mouseOver = Utils.isMouseover(mx, my, rrX, rrY, sidebarRowWidth, 14)
+                        let hoverColor = null
+                        if (mouseOver) {
+                            if (Utils.isLeftMouseButtonClicked()) {
+                                this.selectedCategory = [catEntry.name, catEntry.data]
+                                this.selectedOption = null
+                                this.selectedSettings = null
+                                scroll[0].buffer = 0
+                            }
+                            hoverColor = cTertiary
                         }
-                        hoverColor = colors.tertiary
+                        if (isSelected) hoverColor = cDark
+                        if (hoverColor) {
+                            ZRenderLib.drawRoundedRect(drawContext, rX, rrY - 2, sidebarRowWidth, 14, 4, hoverColor)
+                        }
+                        const textColor = isSelected ? cText : cSecondaryText
+                        ZRenderLib.drawGUIString(drawContext, catEntry.label, rrX, rrY + 1, textColor, 1, false, textShadow, 512)
                     }
-                    if (isSelected) hoverColor = colors.dark
-                    if (hoverColor) {
-                        ZRenderLib.drawRoundedRectRGBA(drawContext, rX, rrY - 2, categoryWidth - categoryPadding * 3, 14, 4, ...hoverColor)
-                    }
-                    let textColor = isSelected ? colors.text : colors.secondaryText
-                    ZRenderLib.drawGUIStringRGBA(drawContext, `» ${categoryName.trim()}`, rrX, rrY + 1, ...textColor, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
                     i++
-                })
+                }
 
                 // Draw group divider line
                 if (currentGroupCount < totalGroupCount) {
-                    ZRenderLib.drawRectRGBA(drawContext, rX + 2, titleHeight + categoryPadding + i * 16 + scroll[1].scroll + 1, categoryWidth - categoryPadding * 3 - 4, 1, ...colors.bright)
-                    ZRenderLib.drawRectRGBA(drawContext, rX + 3, titleHeight + categoryPadding + i * 16 + scroll[1].scroll + 2, categoryWidth - categoryPadding * 3 - 4, 1, ...colors.darker)
+                    const divY = titleHeight + categoryPadding + i * 16 + sidebarScroll + 1
+                    if (divY + 2 > sidebarScissorY && divY < sidebarBottomY) {
+                        ZRenderLib.drawRect(drawContext, rX + 2, divY, sidebarRowWidth - 4, 1, cBright)
+                        ZRenderLib.drawRect(drawContext, rX + 3, divY + 1, sidebarRowWidth - 4, 1, cDarker)
+                    }
                 }
                 i += 0.5
-            })
+            }
             scroll[1].max = Math.max(0, (titleHeight + categoryPadding + (i - 1.5) * 16) - height)
             scroll[1].width = categoryWidth
 
-            if (Variables.globalConfig.globalOptionScissor) {
+            if (sidebarScissorEnabled) {
                 // Test Scissor
                 // ZRenderLib.drawRectRGBA(drawContext, 0, 0, 1920, 1080, 255, 0, 0, 255)
 
@@ -745,7 +834,8 @@ export class ZConfigSettings {
             const scissorY = guiY
             const scissorWidth = guiWidth
             const scissorHeight = guiHeight
-            if (Variables.globalConfig.globalOptionScissor) {
+            const optionScissorEnabled = Variables.globalConfig.globalOptionScissor
+            if (optionScissorEnabled) {
                 ZRenderLib.enableScaledScissor(drawContext, scissorX, scissorY, scissorWidth, scissorHeight)
             }
 
@@ -763,36 +853,55 @@ export class ZConfigSettings {
                 )
             }
 
+            let selectedSubcategories = null
             if (this.selectedCategory) {
-                const stillVisible = this.selectedCategory[1]["subcategories"] &&
-                    Object.values(this.selectedCategory[1]["subcategories"]).some(subcategory =>
-                        Object.values(subcategory.elements).some(element => !this.IsElementHidden(element))
-                    )
+                selectedSubcategories = layout.categorySubMap.get(this.selectedCategory[1])
+                if (!selectedSubcategories && this.selectedCategory[1]["subcategories"]) {
+                    selectedSubcategories = this.selectedCategory[1]._cachedSubcategories || (this.selectedCategory[1]._cachedSubcategories = this._buildSortedSubcategories(this.selectedCategory[1]["subcategories"]))
+                }
+                let stillVisible = false
+                if (selectedSubcategories) {
+                    for (let s = 0; s < selectedSubcategories.length && !stillVisible; s++) {
+                        const elems = selectedSubcategories[s].elements
+                        for (let e = 0; e < elems.length; e++) {
+                            if (!this.IsElementHidden(elems[e])) {
+                                stillVisible = true
+                                break
+                            }
+                        }
+                    }
+                }
                 if (!stillVisible) {
                     this.selectedCategory = this.GetFirstVisibleCategory()
                     if (!this.selectedCategory) return
+                    selectedSubcategories = layout.categorySubMap.get(this.selectedCategory[1]) || this._buildSortedSubcategories(this.selectedCategory[1]["subcategories"])
                 }
             }
 
             // Draw category title
-            ZRenderLib.drawRoundedRectRGBA(drawContext, iconWidth + categoryWidth + paddingX + insetSpacing, titleHeight + paddingY + scroll[0].scroll - insetSpacing, boxWidth - insetSpacing, 13 + doubleInsetSpacing, 4, ...colors.primary)
-            ZRenderLib.drawRoundedRectRGBA(drawContext, iconWidth + categoryWidth + paddingX + doubleInsetSpacing, titleHeight + paddingY + scroll[0].scroll, boxWidth - doubleInsetSpacing - insetSpacing, 13, 3, ...colors.dark)
-            ZRenderLib.drawGUIStringRGBA(drawContext, this.selectedCategory[0].trim(),
-                iconWidth + categoryWidth + paddingX + boxWidth / 2 - (ZRenderLib.getStringWidth(this.selectedCategory[0]) / 2),
-                titleHeight + paddingY + scroll[0].scroll + 3,
-                ...colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1
-            )
+            const contentScroll = scroll[0].scroll
+            const catTitleY = titleHeight + paddingY + contentScroll
+            if (catTitleY + 15 > scissorY && catTitleY - insetSpacing < scissorY + scissorHeight) {
+                ZRenderLib.drawRoundedRect(drawContext, iconWidth + categoryWidth + paddingX + insetSpacing, catTitleY - insetSpacing, boxWidth - insetSpacing, 13 + doubleInsetSpacing, 4, cPrimary)
+                ZRenderLib.drawRoundedRect(drawContext, iconWidth + categoryWidth + paddingX + doubleInsetSpacing, catTitleY, boxWidth - doubleInsetSpacing - insetSpacing, 13, 3, cDark)
+                ZRenderLib.drawGUIString(drawContext, this.selectedCategory[0].trim(),
+                    iconWidth + categoryWidth + paddingX + boxWidth / 2 - (ZRenderLib.getStringWidth(this.selectedCategory[0]) / 2),
+                    catTitleY + 3,
+                    cText, 1, false, textShadow, 512
+                )
+            }
             i += 0.1
 
             // Draw category description
             if (this.selectedCategory[1].description) {
-                let descriptionLines = Utils.splitIntoLines(this.selectedCategory[1].description, boxWidth - 4)
-                for (let line of descriptionLines) {
-                    line = line.trim()
-                    const y = titleHeight + paddingY + 14 + 4 + i * 12 + scroll[0].scroll
-                    const x = (iconWidth + categoryWidth) + paddingX + (boxWidth - ZRenderLib.getStringWidth(line)) / 2
-                    // const x = iconWidth + categoryWidth + paddingX + 2
-                    ZRenderLib.drawGUIStringRGBA(drawContext, line, x, y, ...colors.secondaryText, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                const descriptionLines = Utils.splitIntoLines(this.selectedCategory[1].description, boxWidth - 4)
+                for (let dl = 0; dl < descriptionLines.length; dl++) {
+                    const y = titleHeight + paddingY + 14 + 4 + i * 12 + contentScroll
+                    if (y + 12 > scissorY && y < scissorY + scissorHeight) {
+                        const line = descriptionLines[dl].trim()
+                        const x = (iconWidth + categoryWidth) + paddingX + (boxWidth - ZRenderLib.getStringWidth(line)) / 2
+                        ZRenderLib.drawGUIString(drawContext, line, x, y, cSecondaryText, 1, false, textShadow, 512)
+                    }
                     i++
                 }
                 i += 0.15
@@ -804,48 +913,53 @@ export class ZConfigSettings {
                 boxWidth = settingsWidth - paddingX * 2
                 const progress = Utils.lerp(0, 1, this.optionSettingsOpenTime, 300)
                 ZRenderLib.drawRectRGBA(drawContext, 0, 0, width, height, 0, 0, 0, 200 * progress)
-                let settingsColor = colors.darker.slice()
-                settingsColor[3] = (settingsColor[3] ?? 255) * Math.min(1, progress * 2)
-                ZRenderLib.drawRoundedRectRGBA(drawContext, width / 2 - settingsWidth / 2 + settingsWidth * (1 - progress) / 2, titleHeight * 2, settingsWidth * progress, (height - titleHeight * 4) * progress, 6, ...settingsColor)
+                ZRenderLib.drawRoundedRect(drawContext, width / 2 - settingsWidth / 2 + settingsWidth * (1 - progress) / 2, titleHeight * 2, settingsWidth * progress, (height - titleHeight * 4) * progress, 6, Utils.setAlpha(cDarker, Math.min(1, progress * 2)))
             }
 
             // Draw main content subcategories
-            Object.entries(this.selectedCategory[1]["subcategories"]).sort((a, b) => {
-                if (this.data.subcategorySorter) {
-                    return this.data.subcategorySorter(a, b)
-                }
-                return 0
-            }).forEach(([subcategoryName, subCategoryData]) => {
-                subcategoryName = subcategoryName.trim()
-                rY = titleHeight + paddingY + i * 12 + scroll[0].scroll
+            const subList = selectedSubcategories || []
+            const descMaxWidth = boxWidth - 4 - 16
+            const outlineOptions = Variables.globalConfig.outlineOptions
+            const scissorBottom = scissorY + scissorHeight
+            for (let s = 0; s < subList.length; s++) {
+                const subEntry = subList[s]
+                const subcategoryName = subEntry.trimmedName
+                const subCategoryData = subEntry.data
+                const subElements = subEntry.elements
+                rY = titleHeight + paddingY + i * 12 + contentScroll
 
                 // if all settings in subcategory are hidden, skip
                 let allHidden = true
-                Object.values(subCategoryData.elements).forEach((option) => {
-                    if (this.IsElementHidden(option)) return
-                    allHidden = false
-                })
-                if (allHidden) return
+                for (let e = 0; e < subElements.length; e++) {
+                    if (!this.IsElementHidden(subElements[e])) {
+                        allHidden = false
+                        break
+                    }
+                }
+                if (allHidden) continue
 
                 // Draw subcategory title
                 if (subcategoryName !== "default" && !this.selectedSettings) {
-                    const stringWidth = ZRenderLib.getStringWidth(subcategoryName)
-                    let rrX = rX + boxWidth / 2 - stringWidth / 2
-                    ZRenderLib.drawRectRGBA(drawContext, rX, rY + 2, boxWidth, 1, ...colors.bright)
-                    ZRenderLib.drawRectRGBA(drawContext, rrX - 2, rY + 2, stringWidth + 4, 1, ...colors.darker)
-                    ZRenderLib.drawGUIStringRGBA(drawContext, "§o" + subcategoryName, Math.max(rX, rrX), rY - 1, ...colors.secondaryText, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                    if (rY + 12 > scissorY && rY - 2 < scissorBottom) {
+                        const stringWidth = subEntry.trimmedNameWidth
+                        const rrX = rX + boxWidth / 2 - stringWidth / 2
+                        ZRenderLib.drawRect(drawContext, rX, rY + 2, boxWidth, 1, cBright)
+                        ZRenderLib.drawRect(drawContext, rrX - 2, rY + 2, stringWidth + 4, 1, cDarker)
+                        ZRenderLib.drawGUIString(drawContext, "§o" + subcategoryName, Math.max(rX, rrX), rY - 1, cSecondaryText, 1, false, textShadow, 512)
+                    }
                     i += 0.85
                 }
 
                 // Draw subcategory description
                 if (subcategoryName !== "default" && subCategoryData.description && !this.selectedSettings) {
-                    let descriptionLines = Utils.splitIntoLines(subCategoryData.description, boxWidth - 4)
-                    for (let line of descriptionLines) {
-                        line = line.trim()
-                        const y = titleHeight + paddingY + i * 12 + scroll[0].scroll
-                        // const x = rx + 2
-                        const x = rX + boxWidth / 2 - ZRenderLib.getStringWidth(line) / 2
-                        ZRenderLib.drawGUIStringRGBA(drawContext, line, x, y, ...colors.secondaryText, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                    const descriptionLines = Utils.splitIntoLines(subCategoryData.description, boxWidth - 4)
+                    for (let dl = 0; dl < descriptionLines.length; dl++) {
+                        const y = titleHeight + paddingY + i * 12 + contentScroll
+                        if (y + 12 > scissorY && y < scissorBottom) {
+                            const line = descriptionLines[dl].trim()
+                            const x = rX + boxWidth / 2 - ZRenderLib.getStringWidth(line) / 2
+                            ZRenderLib.drawGUIString(drawContext, line, x, y, cSecondaryText, 1, false, textShadow, 512)
+                        }
                         i++
                     }
                 } else {
@@ -854,26 +968,22 @@ export class ZConfigSettings {
                 i += 0.5
 
                 // Draw settings
-                Object.values(subCategoryData.elements).sort((a, b) => {
-                    if (this.data.settingSorter) {
-                        return this.data.settingSorter(a, b)
-                    }
-                    return a.orderIndex - b.orderIndex
-                }).forEach((option) => {
-                    if (this.selectedSettings) return
-                    if (this.IsElementHidden(option)) return
+                if (this.selectedSettings) continue
+                for (let e = 0; e < subElements.length; e++) {
+                    const option = subElements[e]
+                    if (this.IsElementHidden(option)) continue
 
                     // Update setting height
-                    const y = titleHeight + paddingY + i * 12 + scroll[0].scroll
-                    let lines = Utils.splitIntoLines(GetElementDescription(option), boxWidth - 4 - 16)
+                    const y = titleHeight + paddingY + i * 12 + contentScroll
+                    const lines = Utils.splitIntoLines(GetElementDescription(option), descMaxWidth)
+                    let extraLines = 0
                     let k = 0 // offsets other options
                     let lineOffset = 0 // makes the current option box larger
+                    let unorderedCombinedSize = 0
                     if (option.type == "color") {
-                        for (let i = 0; i < 13; i++) {
-                            lines.push("")
-                        }
+                        extraLines = 13
                     } else if (option.type == "mccolor") {
-                        lines.push("")
+                        extraLines = 1
                         lineOffset += 5
                         k += 0.35
                     } else if (option.type == "list") {
@@ -883,25 +993,27 @@ export class ZConfigSettings {
                             lineOffset += 6
                             k += 0.55
                         }
-                        for (let i = 0; i < option.options.length + listSize; i++) {
-                            lines.push("")
-                        }
+                        extraLines = option.options.length + listSize
                     } else if (option.type == "unorderedList") {
-                        let combinedList = new Set([...option.options, ...option.value])
+                        const combinedList = new Set(option.options)
+                        for (let vi = 0; vi < option.value.length; vi++) combinedList.add(option.value[vi])
+                        unorderedCombinedSize = combinedList.size
                         let listSize = -1
                         if (option.extra.editable) {
                             listSize = 0
                             lineOffset += 6
                             k += 0.55
                         }
-                        for (let i = 0; i < Math.max(option.extra.minimumHeight, combinedList.size) + listSize; i++) {
-                            lines.push("")
-                        }
+                        extraLines = Math.max(0, Math.max(option.extra.minimumHeight, unorderedCombinedSize) + listSize)
                     } else if (option.type == "dropdown" || option.type == "checkbox") {
                         if (option.down) {
-                            const visibleCount = option.type == "checkbox"
-                                ? option.options.filter(opt => this.checkDependencies(opt[3]?.requires)).length
-                                : option.options.length
+                            let visibleCount = option.options.length
+                            if (option.type == "checkbox") {
+                                visibleCount = 0
+                                for (let oi = 0; oi < option.options.length; oi++) {
+                                    if (this.checkDependencies(option.options[oi][3]?.requires)) visibleCount++
+                                }
+                            }
                             lineOffset += 16 * visibleCount
                             k += (1.325 * visibleCount)
                         }
@@ -915,43 +1027,47 @@ export class ZConfigSettings {
                         }
                     }
 
-                    let inViewport = isRectInViewport(rX, y, boxWidth, 35 + 12 * lines.length + lineOffset)
+                    const totalLines = lines.length + extraLines
+                    const boxHeight = 35 + 12 * totalLines + lineOffset
+                    let inViewport = isRectInViewport(rX, y, boxWidth, boxHeight)
                     // Draw setting outline
-                    if (Variables.globalConfig.outlineOptions && option.type != "markdown" && inViewport) {
-                        Utils.drawRoundOutline(drawContext, rX, y, boxWidth, 35 + 12 * lines.length + lineOffset, colors.primary, colors.darker, 3)
+                    if (outlineOptions && option.type != "markdown" && inViewport) {
+                        Utils.drawRoundOutline(drawContext, rX, y, boxWidth, boxHeight, cPrimary, cDarker, 3)
 
                         // Draw option name cutout
                         const settingNameWidth = ZRenderLib.getStringWidth(GetElementName(option))
-                        ZRenderLib.drawRectRGBA(drawContext, rX + 6, y - 3, settingNameWidth + 4, 10, ...colors.darker)
+                        ZRenderLib.drawRect(drawContext, rX + 6, y - 3, settingNameWidth + 4, 10, cDarker)
                     }
 
                     let mouseOver
                     if (inViewport) {
-                        mouseOver = Utils.isMouseover(mx, my, rX, y, boxWidth, 35 + 12 * lines.length + lineOffset)
+                        mouseOver = Utils.isMouseover(mx, my, rX, y, boxWidth, boxHeight)
                         if (option.type != "markdown") {
                             // Draw Hover outline
                             if (mouseOver) {
-                                if (Variables.globalConfig.outlineOptions) {
-                                    ZRenderLib.drawRoundedRectRGBA(drawContext, rX, y, boxWidth, 35 + 12 * lines.length + lineOffset, 3, ...colors.transparent)
+                                if (outlineOptions) {
+                                    ZRenderLib.drawRoundedRect(drawContext, rX, y, boxWidth, boxHeight, 3, cTransparent)
                                 } else {
-                                    ZRenderLib.drawRectRGBA(drawContext, rX, y, boxWidth, 35 + 12 * lines.length + lineOffset, ...colors.transparent)
+                                    ZRenderLib.drawRect(drawContext, rX, y, boxWidth, boxHeight, cTransparent)
                                 }
                             }
 
                             // Draw setting name
-                            ZRenderLib.drawGUIStringRGBA(drawContext, GetElementName(option).trim(), rX + 8, y - 3, ...colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                            ZRenderLib.drawGUIString(drawContext, GetElementName(option).trim(), rX + 8, y - 3, cText, 1, false, textShadow, 512)
                             i += 0.5
 
                             // Draw setting description
-                            for (let line of lines) {
+                            for (let li = 0; li < lines.length; li++) {
+                                const line = lines[li]
                                 if (line) {
-                                    ZRenderLib.drawGUIStringRGBA(drawContext, line.trim(), rX + 8, titleHeight + paddingY + i * 12 + scroll[0].scroll + 4, ...colors.secondaryText, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                                    ZRenderLib.drawGUIString(drawContext, line.trim(), rX + 8, titleHeight + paddingY + i * 12 + contentScroll + 4, cSecondaryText, 1, false, textShadow, 512)
                                 }
                                 i++
                             }
+                            i += extraLines
                         }
                     } else if (option.type != "markdown") {
-                        i += 0.5 + lines.length
+                        i += 0.5 + totalLines
                     }
                     i += 2
                     i += k
@@ -962,11 +1078,11 @@ export class ZConfigSettings {
                         const resetBoxWidth = 48
                         const resetBoxHeight = 20
                         const resetBoxX = rX + boxWidth - resetBoxWidth - 1 - 4
-                        const resetBoxY = y + 35 + 12 * lines.length + lineOffset - resetBoxHeight - 0.5 - 4
+                        const resetBoxY = y + boxHeight - resetBoxHeight - 0.5 - 4
 
                         if (Utils.isMouseover(mx, my, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight)) {
                             mouseOver = false
-                            resetColor = colors.light
+                            resetColor = cLight
                             const tooltipText = "Reset"
                             const textWidth = ZRenderLib.getStringWidth(tooltipText)
                             tooltip = {
@@ -979,22 +1095,22 @@ export class ZConfigSettings {
                                 this.ResetOption(option)
                             }
                         } else {
-                            resetColor = colors.dark
+                            resetColor = cDark
                         }
 
-                        ZRenderLib.drawRoundedRectRGBA(drawContext, resetBoxX - insetSpacing, resetBoxY - insetSpacing, resetBoxWidth + doubleInsetSpacing, resetBoxHeight + doubleInsetSpacing, 4, ...colors.primary)
-                        ZRenderLib.drawRoundedRectRGBA(drawContext, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight, 3, ...resetColor)
+                        ZRenderLib.drawRoundedRect(drawContext, resetBoxX - insetSpacing, resetBoxY - insetSpacing, resetBoxWidth + doubleInsetSpacing, resetBoxHeight + doubleInsetSpacing, 4, cPrimary)
+                        ZRenderLib.drawRoundedRect(drawContext, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight, 3, resetColor)
 
                         const resetText = ZRenderLib.getStringWidth("Reset")
-                        ZRenderLib.drawGUIStringRGBA(drawContext, "Reset", resetBoxX + (resetBoxWidth - resetText) / 2, resetBoxY + (resetBoxHeight - 8) / 2, ...colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+                        ZRenderLib.drawGUIString(drawContext, "Reset", resetBoxX + (resetBoxWidth - resetText) / 2, resetBoxY + (resetBoxHeight - 8) / 2, cText, 1, false, textShadow, 512)
                     }
 
-                    let rrY = titleHeight + paddingY + i * 12 + scroll[0].scroll
+                    let rrY = titleHeight + paddingY + i * 12 + contentScroll
                     if (option.canReset && !option.changed && inViewport) {
-                        ;(function() {
-                            if (option.type == "slider" || option.type == "color" || option.type == "list") return
-                            option.old = JSON.parse(JSON.stringify(option.value))
-                        }())
+                        if (option.type != "slider" && option.type != "color" && option.type != "list") {
+                            const val = option.value
+                            option.old = (val !== null && typeof val === "object") ? JSON.parse(JSON.stringify(val)) : val
+                        }
                     }
 
                     // Draw option element
@@ -1025,12 +1141,11 @@ export class ZConfigSettings {
                             break
                         case "unorderedList":
                             if (inViewport) {
-                                let combinedList = new Set([...option.options, ...option.value])
                                 let listSizeOffset = -1
                                 if (option.extra.editable) {
                                     listSizeOffset = 1
                                 }
-                                Elements.drawUnorderedList(drawContext, mx, my, rX + 6, rrY - 7 - (Math.max(option.extra.minimumHeight, combinedList.size) + listSizeOffset) * 12, boxWidth - 8, option, mouseOver)
+                                Elements.drawUnorderedList(drawContext, mx, my, rX + 6, rrY - 7 - (Math.max(option.extra.minimumHeight, unorderedCombinedSize) + listSizeOffset) * 12, boxWidth - 8, option, mouseOver)
                             }
                             break
                         case "dropdown":
@@ -1111,10 +1226,10 @@ export class ZConfigSettings {
                     }
                     option.changed = false
                     i += 1.5
-                })
-            })
+                }
+            }
 
-            if (Variables.globalConfig.globalOptionScissor) {
+            if (optionScissorEnabled) {
                 // Test Scissor
                 // ZRenderLib.drawRectRGBA(drawContext, 0, 0, 1920, 1080, 255, 0, 0, 255)
 
@@ -1142,14 +1257,14 @@ export class ZConfigSettings {
                     const rY = titleHeight + categoryPadding * 2 + (scrollPercentage * trackHeight)
 
                     // handle background
-                    ZRenderLib.drawRoundedRectRGBA(
+                    ZRenderLib.drawRoundedRect(
                         drawContext,
                         rX - insetSpacing,
                         rY - insetSpacing,
                         scrollBarWidth + doubleInsetSpacing,
                         scrollBarHeight + doubleInsetSpacing,
                         4,
-                        ...colors.primary,
+                        colors.primary,
                     )
 
                     // handle
@@ -1161,7 +1276,7 @@ export class ZConfigSettings {
                             section.clicked = true
                         }
                     }
-                    ZRenderLib.drawRoundedRectRGBA(drawContext, rX, rY, scrollBarWidth, scrollBarHeight, 3, ...handleColor)
+                    ZRenderLib.drawRoundedRect(drawContext, rX, rY, scrollBarWidth, scrollBarHeight, 3, handleColor)
 
                     if (section.clicked) {
                         const deltaY = my - section.initialY
@@ -1226,17 +1341,17 @@ export class ZConfigSettings {
             data.options = [0, 100]
         }
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? data.options[0] : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? data.options[0] : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
         }
         if (!data.extra) {
             data.extra = {
-                increment: this.isNullOrUndefined(data.increment) ? 1 : data.increment,
-                isDecimal: this.isNullOrUndefined(data.isDecimal) ? false : data.isDecimal,
-                isPercent: this.isNullOrUndefined(data.isPercent) ? false : data.isPercent,
-                decimalPlaces: this.isNullOrUndefined(data.decimalPlaces) ? 2 : data.decimalPlaces,
+                increment: isNullOrUndefined(data.increment) ? 1 : data.increment,
+                isDecimal: isNullOrUndefined(data.isDecimal) ? false : data.isDecimal,
+                isPercent: isNullOrUndefined(data.isPercent) ? false : data.isPercent,
+                decimalPlaces: isNullOrUndefined(data.decimalPlaces) ? 2 : data.decimalPlaces,
             }
         }
         this._addOption(data)
@@ -1245,7 +1360,7 @@ export class ZConfigSettings {
     addText = (data) => {
         data.type = "text"
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? "" : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? "" : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1265,7 +1380,7 @@ export class ZConfigSettings {
             }
         }
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? 0 : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? 0 : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1285,7 +1400,7 @@ export class ZConfigSettings {
             }
         }
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? "" : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? "" : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1312,7 +1427,7 @@ export class ZConfigSettings {
     addSwitch = (data) => {
         data.type = "switch"
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? false : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? false : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1337,7 +1452,7 @@ export class ZConfigSettings {
         }
         if (!data.extra) {
             data.extra = {}
-            data.extra.allowAlpha = this.isNullOrUndefined(data.allowAlpha) ? true : data.allowAlpha
+            data.extra.allowAlpha = isNullOrUndefined(data.allowAlpha) ? true : data.allowAlpha
 
             // This is awful, but imports apparently aren't loaded here
             require(`../ZConfig/utils`).ResetColorPickerFromRGB(data, data.placeholder)
@@ -1374,7 +1489,7 @@ export class ZConfigSettings {
         }
         data.type = "dropdown"
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? 0 : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? 0 : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1392,7 +1507,7 @@ export class ZConfigSettings {
         }
         data.type = "dropdown"
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? data.options[0] : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? data.options[0] : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1408,7 +1523,7 @@ export class ZConfigSettings {
     addKeybind = (data) => {
         data.type = "keybind"
         if (!data.placeholder) {
-            data.placeholder = this.isNullOrUndefined(data.value) ? "KEY_NONE" : data.value
+            data.placeholder = isNullOrUndefined(data.value) ? "KEY_NONE" : data.value
         }
         if (!data.value) {
             data.value = data.placeholder
@@ -1422,17 +1537,17 @@ export class ZConfigSettings {
         if (!data.extraPersistent) {
             data.extraPersistent = {}
         }
-        if (this.isNullOrUndefined(data.extraPersistent.isMouseKey)) {
+        if (isNullOrUndefined(data.extraPersistent.isMouseKey)) {
             data.extraPersistent.isMouseKey = false
         }
-        if (this.isNullOrUndefined(data.extraPersistent.modifiers)) {
+        if (isNullOrUndefined(data.extraPersistent.modifiers)) {
             data.extraPersistent.modifiers = {
                 ctrl: false,
                 shift: false,
                 alt: false,
             }
         }
-        if (this.isNullOrUndefined(data.extraPersistent.activateInMenus)) {
+        if (isNullOrUndefined(data.extraPersistent.activateInMenus)) {
             data.extraPersistent.activateInMenus = false
         }
         if (!data.extra.persistentPlaceholder) {
@@ -1535,13 +1650,13 @@ export class ZConfigSettings {
             data.hudData = {}
         }
 
-        data.hudData.hudTitle = (!this.isNullOrUndefined(data.hudData.hudTitle) ? data.hudData.hudTitle : (this.isNullOrUndefined(data.name) ? "Untitled Hud" : data.name))
-        data.hudData.baseX = this.isNullOrUndefined(data.hudData.baseX) ? 0 : data.hudData.baseX
-        data.hudData.baseY = this.isNullOrUndefined(data.hudData.baseY) ? 0 : data.hudData.baseY
-        data.hudData.baseWidth = this.isNullOrUndefined(data.hudData.baseWidth) ? 100 : data.hudData.baseWidth
-        data.hudData.baseHeight = this.isNullOrUndefined(data.hudData.baseHeight) ? 50 : data.hudData.baseHeight
-        data.hudData.scaleX = this.isNullOrUndefined(data.hudData.scaleX) ? 1 : data.hudData.scaleX
-        data.hudData.scaleY = this.isNullOrUndefined(data.hudData.scaleY) ? 1 : data.hudData.scaleY
+        data.hudData.hudTitle = (!isNullOrUndefined(data.hudData.hudTitle) ? data.hudData.hudTitle : (isNullOrUndefined(data.name) ? "Untitled Hud" : data.name))
+        data.hudData.baseX = isNullOrUndefined(data.hudData.baseX) ? 0 : data.hudData.baseX
+        data.hudData.baseY = isNullOrUndefined(data.hudData.baseY) ? 0 : data.hudData.baseY
+        data.hudData.baseWidth = isNullOrUndefined(data.hudData.baseWidth) ? 100 : data.hudData.baseWidth
+        data.hudData.baseHeight = isNullOrUndefined(data.hudData.baseHeight) ? 50 : data.hudData.baseHeight
+        data.hudData.scaleX = isNullOrUndefined(data.hudData.scaleX) ? 1 : data.hudData.scaleX
+        data.hudData.scaleY = isNullOrUndefined(data.hudData.scaleY) ? 1 : data.hudData.scaleY
         data.hudData.onDraw = data.hudData.onDraw/* || function(drawContext, title, x, y, width, height, scaleX, scaleY, isHovered, isSelected) {
             ZRenderLib.drawRectRGBA(drawContext, x, y, width, height, ...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100)
             ZRenderLib.drawGUIStringRGBA(drawContext, title, x, y, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
@@ -1639,7 +1754,7 @@ export class ZConfigSettings {
             group,
             category,
             subcategory,
-            value: this.isNullOrUndefined(value) ? placeholder : value,
+            value: isNullOrUndefined(value) ? placeholder : value,
             placeholder,
             varname,
             options,
@@ -1659,10 +1774,10 @@ export class ZConfigSettings {
 
         const invalidValueTypes = ["button", "command", "markdown"]
         if (this.data.persistent[varname] && !invalidValueTypes.includes(type) && this.data.persistent[varname].type == type) {
-            if (!this.isNullOrUndefined(this.data.persistent[varname].value)) {
+            if (!isNullOrUndefined(this.data.persistent[varname].value)) {
                 this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname].value = this.data.persistent[varname].value
             }
-            if (!this.isNullOrUndefined(this.data.persistent[varname].extraPersistent)) {
+            if (!isNullOrUndefined(this.data.persistent[varname].extraPersistent)) {
                this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname].extraPersistent = this.data.persistent[varname].extraPersistent
             }
         }
@@ -1675,13 +1790,13 @@ export class ZConfigSettings {
         if (type == "hud") {
             const opt = this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname]
             this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname].value = Hud.createHud(
-                this.isNullOrUndefined(opt.placeholder.hudTitle) ? opt.name : opt.placeholder.hudTitle,
-                this.isNullOrUndefined(opt.value?.x) ? opt.placeholder.baseX : opt.value?.x,
-                this.isNullOrUndefined(opt.value?.y) ? opt.placeholder.baseY : opt.value?.y,
-                this.isNullOrUndefined(opt.value?.width) ? opt.placeholder.baseWidth : opt.value?.width,
-                this.isNullOrUndefined(opt.value?.height) ? opt.placeholder.baseHeight : opt.value?.height,
-                this.isNullOrUndefined(opt.value?.scaleX) ? opt.placeholder.scaleX : opt.value?.scaleX,
-                this.isNullOrUndefined(opt.value?.scaleY) ? opt.placeholder.scaleY : opt.value?.scaleY,
+                isNullOrUndefined(opt.placeholder.hudTitle) ? opt.name : opt.placeholder.hudTitle,
+                isNullOrUndefined(opt.value?.x) ? opt.placeholder.baseX : opt.value?.x,
+                isNullOrUndefined(opt.value?.y) ? opt.placeholder.baseY : opt.value?.y,
+                isNullOrUndefined(opt.value?.width) ? opt.placeholder.baseWidth : opt.value?.width,
+                isNullOrUndefined(opt.value?.height) ? opt.placeholder.baseHeight : opt.value?.height,
+                isNullOrUndefined(opt.value?.scaleX) ? opt.placeholder.scaleX : opt.value?.scaleX,
+                isNullOrUndefined(opt.value?.scaleY) ? opt.placeholder.scaleY : opt.value?.scaleY,
                 opt.placeholder.onDraw,
             )
         }
@@ -1705,6 +1820,7 @@ export class ZConfigSettings {
             enumerable: true,
             configurable: true,
         })
+        this._layoutCache = null
     }
 }
 export default ZConfigSettings

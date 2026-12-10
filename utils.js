@@ -1,15 +1,8 @@
 import * as ZRenderLib from "../ZRenderLib/index"
-import { ChatMessage, StartDelayedCallback, DeleteDelayedCallback, isLegacy, isZJS, isFork } from "ZCore"
+import { ChatMessage, StartDelayedCallback, DeleteDelayedCallback, PlaySound } from "ZCore"
 import * as Variables from "./variables"
 
-const colorCache = new Map()
 const longestStringCache = new Map()
-const soundMappings = {
-    "gui.button.press": [
-        "gui.button.press",
-        "minecraft:ui.button.click",
-    ],
-}
 
 let currentInventory = null
 function OnGUIChanged() {
@@ -31,38 +24,9 @@ export const isLeftMouseButtonClicked = (stopClick = false, reset = false) => {
     let shouldClick = ZKeys.getShouldClickLeft()
     let success = ZKeys.isLeftMouseButtonClicked(stopClick, reset)
     if (success && shouldClick && !stopClick && !reset) {
-        PlaySound("gui.button.press", 1, 1)
+        PlaySound("minecraft:ui.button.click", 1, 1)
     }
     return success
-}
-
-export const RemoveFormatting = (text) => {
-    if (text == null) return ""
-    const str = String(text)
-    if (str.trim() == "") return str
-    return ChatLib.removeFormatting(str)
-}
-
-export const PlaySound = (name, volume = 1, pitch = 1) => {
-    let soundMapping = soundMappings[name] ?? [name, name]
-    if (isLegacy) {
-        World.playSound(soundMapping[0], volume, pitch)
-        return
-    }
-
-    if (isZJS) {
-        new ZSound({
-            source: soundMapping[1],
-            volume: volume,
-            pitch: pitch,
-        }).play()
-    } else {
-        new CTSound({
-            source: soundMapping[1],
-            volume: volume,
-            pitch: pitch,
-        }).play()
-    }
 }
 
 export const UpdateColorPickerHexCodeText = (option) => {
@@ -107,33 +71,6 @@ const openUrl = (url) => {
     }
 }
 
-export const FixGUIRenderValues = (drawContext, mx, my, partialTicks) => {
-    if (isLegacy) {
-        return [
-            null, // drawContext
-            drawContext, // mx
-            mx, // my
-            my, // partialTicks
-        ]
-    }
-
-    if (isZJS || isFork) {
-        return [
-            drawContext, // drawContext
-            mx, // mx
-            my, // my
-            partialTicks, // partialTicks
-        ]
-    }
-
-    // wont run on normal :(
-    return [
-        null,
-        null,
-        null,
-    ]
-}
-
 const markdownCache = new Map()
 export const drawMarkdown = (mx, my, x, y, width, option) => {
     const cacheKey = `${option.value}-${width}`
@@ -153,41 +90,41 @@ export const drawMarkdown = (mx, my, x, y, width, option) => {
             const primaryColor = colors.primary
             const tertiaryColor = colors.tertiary
             const darkColor = colors.dark
-            const { drawGUIStringRGBA, drawGUIString, drawRectRGBA, drawRoundedRectRGBA, getStringWidth } = ZRenderLib
+            const { drawGUIString, drawRect, drawRoundedRect, getStringWidth } = ZRenderLib
             elements.forEach(element => {
                 switch (element.type) {
                     case 'codeBlock':
-                        drawRoundedRectRGBA(drawContext, element.outlineX + x, element.outlineY + y, element.outlineW, element.outlineH, 4, ...primaryColor)
-                        drawRoundedRectRGBA(drawContext, element.innerX + x, element.innerY + y, element.innerW, element.innerH, 3, ...tertiaryColor)
+                        drawRoundedRect(drawContext, element.outlineX + x, element.outlineY + y, element.outlineW, element.outlineH, 4, primaryColor)
+                        drawRoundedRect(drawContext, element.innerX + x, element.innerY + y, element.innerW, element.innerH, 3, tertiaryColor)
                         for (let j = 0; j < element.lines.length; j++) {
                             const line = element.lines[j]
-                            drawGUIString(drawContext, line.text, line.x + x, line.y + y, line.color, 1, false, textShadow, 512, 1)
+                            drawGUIString(drawContext, line.text, line.x + x, line.y + y, line.color, 1, false, textShadow, 512)
                         }
                         break
 
                     case 'divider':
-                        drawRectRGBA(drawContext, element.x + x, element.y + y, element.w, 1, ...colors.primary)
+                        drawRect(drawContext, element.x + x, element.y + y, element.w, 1, colors.primary)
                         break
 
                     case 'heading':
                         const headingText = applyInlineFormatting(drawContext, element.text, element.x + x, element.y + y, mx, my, darkColor, getStringWidth)
-                        drawGUIStringRGBA(drawContext, headingText, element.x + x, element.y + y, ...colors.text, element.scale, false, textShadow, 512, 1)
+                        drawGUIString(drawContext, headingText, element.x + x, element.y + y, colors.text, element.scale, false, textShadow, 512)
                         break
 
                     case 'blockquote':
                         const bqText = applyInlineFormatting(drawContext, element.text, element.textX + x, element.y + y, mx, my, darkColor, getStringWidth)
-                        drawGUIStringRGBA(drawContext, element.prefix + bqText, element.x + x, element.y + y, ...colors.bright, 1, false, textShadow, 512, 1)
+                        drawGUIString(drawContext, element.prefix + bqText, element.x + x, element.y + y, colors.bright, 1, false, textShadow, 512)
                         break
 
                     case 'list':
                         const listText = applyInlineFormatting(drawContext, element.text, element.x + x, element.y + y, mx, my, darkColor, getStringWidth)
-                        drawGUIStringRGBA(drawContext, "§6• §r" + listText, element.x + x, element.y + y, ...colors.text, 1, false, textShadow, 512, 1)
+                        drawGUIString(drawContext, "§6• §r" + listText, element.x + x, element.y + y, colors.text, 1, false, textShadow, 512)
                         break
 
                     case 'centered':
                     case 'text':
                         const text = applyInlineFormatting(drawContext, element.text, element.x + x, element.y + y, mx, my, darkColor, getStringWidth)
-                        drawGUIStringRGBA(drawContext, text, element.x + x, element.y + y, ...colors.text, 1, false, textShadow, 512, 1)
+                        drawGUIString(drawContext, text, element.x + x, element.y + y, colors.text, 1, false, textShadow, 512)
                         break
                 }
             })
@@ -383,7 +320,7 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
         const codeText = match[1]
         const codeX = x + getStringWidth(paragraph.slice(0, match.index))
 
-        ZRenderLib.drawRoundedRectRGBA(drawContext, codeX - 2, y - 2, getStringWidth(codeText) + 3, 12, 4, ...darkColor)
+        ZRenderLib.drawRoundedRect(drawContext, codeX - 2, y - 2, getStringWidth(codeText) + 3, 12, 4, darkColor)
         paragraph = paragraph.replace(match[0], "§7" + codeText + "§r")
         codeRegex.lastIndex = match.index + codeText.length
     }
@@ -398,7 +335,7 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
         const linkX = x + getStringWidth(paragraph.slice(0, linkMatch.index))
 
         if (isMouseover(mx, my, linkX, y, getStringWidth(linkText), 10)) {
-            if (isLeftMouseButtonDown() && ZKeys.getShouldClickLeft()) {
+            if (ZKeys.isLeftMouseButtonDown() && ZKeys.getShouldClickLeft()) {
                 ZKeys.setShouldClickLeft(false)
                 openUrl(linkUrl)
             }
@@ -497,15 +434,6 @@ export const getColorFromHueBar = (x, totalWidth) => {
         (startColor[2] + (endColor[2] - startColor[2]) * positionInSegment) * 255,
     ]
 }
-export const color = (...colors) => {
-    const key = colors.join(",")
-    if (colorCache.has(key)) {
-        return colorCache.get(key)
-    }
-    const newColor = new Color(...colors.map(c => c / 255))
-    colorCache.set(key, newColor)
-    return newColor
-}
 export const getLongest = (strArr) => {
     const key = JSON.stringify(strArr)
     if (longestStringCache.has(key)) {
@@ -534,8 +462,8 @@ export const drawHighlight = (drawContext, x, y, w, h) => {
     ZRenderLib.drawRectRGBA(drawContext, x, y, w, h, 255, 0, 0, 155)
 }
 export const drawRoundOutline = (drawContext, x, y, w, h, outline, color, radius) => {
-    ZRenderLib.drawRoundedRectRGBA(drawContext, x, y, w, h, radius, ...outline) // outline
-    ZRenderLib.drawRoundedRectRGBA(drawContext, x + 1, y + 1, w - 2, h - 2, radius - 1, ...color) // inner
+    ZRenderLib.drawRoundedRect(drawContext, x, y, w, h, radius, outline) // outline
+    ZRenderLib.drawRoundedRect(drawContext, x + 1, y + 1, w - 2, h - 2, radius - 1, color) // inner
 }
 export const drawOutline = (drawContext, x, y, w, h, color, zOffset = 0) => {
     ZRenderLib.drawRect(drawContext, x, y, 1, h, color, zOffset)
@@ -543,40 +471,53 @@ export const drawOutline = (drawContext, x, y, w, h, color, zOffset = 0) => {
     ZRenderLib.drawRect(drawContext, x, y + h, w, 1, color, zOffset)
     ZRenderLib.drawRect(drawContext, x + w, y, 1, h + 1, color, zOffset)
 }
+const splitIntoLinesCache = new Map()
+const SPLIT_LINES_CACHE_MAX = 512
 export const splitIntoLines = (string, desiredLength) => {
-    const paragraphs = string.toString().split(/\r?\n/)
+    const str = string.toString()
+    const key = str + "\0" + Math.floor(desiredLength)
+    const cached = splitIntoLinesCache.get(key)
+    if (cached !== undefined) return cached
+
+    const paragraphs = str.split(/\r?\n/)
     const lines = []
-    for (let paragraph of paragraphs) {
+    for (let p = 0; p < paragraphs.length; p++) {
+        const paragraph = paragraphs[p]
         if (paragraph.trim() == '') {
             lines.push(" ")
             continue
         }
-        let words = paragraph.split(" ")
-        let currentLine = []
-        for (let word of words) {
-            if (!currentLine.length) {
-                currentLine.push(word)
-            }
-            else {
-                let testLine = [...currentLine, word]
-                if (ZRenderLib.getStringWidth(testLine.join(" ")) <= desiredLength) {
-                    currentLine.push(word)
+        const words = paragraph.split(" ")
+        let currentLine = ""
+        for (let w = 0; w < words.length; w++) {
+            const word = words[w]
+            if (currentLine.length === 0) {
+                currentLine = word
+            } else {
+                const candidate = currentLine + " " + word
+                if (ZRenderLib.getStringWidth(candidate) <= desiredLength) {
+                    currentLine = candidate
                 } else {
-                    lines.push(currentLine.join(" "))
-                    currentLine = [word]
+                    lines.push(currentLine)
+                    currentLine = word
                 }
             }
         }
-        if (currentLine.length) {
-            lines.push(currentLine.join(" "))
+        if (currentLine.length > 0) {
+            lines.push(currentLine)
         }
     }
+    if (splitIntoLinesCache.size >= SPLIT_LINES_CACHE_MAX) {
+        splitIntoLinesCache.clear()
+    }
+    splitIntoLinesCache.set(key, lines)
     return lines
 }
 export const drawTooltip = (drawContext, line, x, y, colorArr, opacity) => {
     const height = 10 + 6
-    ZRenderLib.drawRoundedRectRGBA(drawContext, x + 2, y - height / 2, ZRenderLib.getStringWidth(line) + 8, height, 4, ...colorArr.slice(0, 3), opacity)
-    ZRenderLib.drawGUIStringRGBA(drawContext, line, x + 6, y - 4, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+    const bgColor = [...colorArr.slice(0, 3), opacity]
+    ZRenderLib.drawRoundedRect(drawContext, x + 2, y - height / 2, ZRenderLib.getStringWidth(line) + 8, height, 4, bgColor)
+    ZRenderLib.drawGUIString(drawContext, line, x + 6, y - 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 }
 export const lerp = (current, target, startTime, duration) => {
     const elapsedTime = Date.now() - startTime
@@ -684,8 +625,9 @@ export class TextInput {
                     default:
                         break
                 }
-                if (!number && !letters.includes(RemoveFormatting(char).toLowerCase())) return
-                if (number && !numbers.includes(RemoveFormatting(char))) return
+                const cleanChar = ChatLib.removeFormatting(char == null ? "" : String(char))
+                if (!number && !letters.includes(cleanChar.toLowerCase())) return
+                if (number && !numbers.includes(cleanChar)) return
                 this.text = this.text.slice(0, this.text.length - this.pointerIndex) + ZKeys.getModifiedCharacter(char) + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
                 this.callOnGuiKey()
             }),
@@ -700,9 +642,6 @@ export class TextInput {
         const my = Client.getMouseY()
         const text = (this.password && !this.isActive) ? ("*").repeat((this.text || this.placeholderText).length) : this.text || this.placeholderText || ""
         const newColor = this.isActive || (mx > x - 2 && mx < x + w + 2 && my > y - 2 && my < y + h + 2) ? this.selectedTextColor : (this.useGlobalTextColor ? Variables.globalColors.text : this.rgba)
-        if (this.rgba.length == 3) {
-            newColor[3] = 255
-        }
 
         const effectiveWidth = Math.max(0, w - reservedRightWidth)
         const cursorX = ZRenderLib.getStringWidth(text.slice(0, text.length - this.pointerIndex))
@@ -734,7 +673,7 @@ export class TextInput {
         const drawX = x + 2 - remainderWidth
 
         drawContext.enableScissor(x, y - 2, x + effectiveWidth, y + h + 4)
-        ZRenderLib.drawGUIStringRGBA(drawContext, visibleText, drawX, y + 2, ...newColor, 1, false, Variables.globalConfig.globalTextShadow, 2048, 1)
+        ZRenderLib.drawGUIString(drawContext, visibleText, drawX, y + 2, newColor, 1, false, Variables.globalConfig.globalTextShadow, 2048)
 
         if (this.isActive) {
             this.cursorTicks++
@@ -742,7 +681,7 @@ export class TextInput {
                 this.cursorTicks = 0
                 this.cursorActive = !this.cursorActive
             }
-            ZRenderLib.drawRectRGBA(drawContext, x + cursorX + 1 - this.scrollOffset, y + 1, 1, 10, ...(this.cursorActive ? this.cursorColors[0] : this.cursorColors[1]))
+            ZRenderLib.drawRect(drawContext, x + cursorX + 1 - this.scrollOffset, y + 1, 1, 10, this.cursorActive ? this.cursorColors[0] : this.cursorColors[1])
         }
         drawContext.disableScissor()
     }
@@ -822,7 +761,7 @@ export class KeybindInput {
                     this.clearModifierDelay()
                     this.reset("KEY_NONE")
                     cancel(event)
-                    PlaySound("gui.button.press", 1, 1)
+                    PlaySound("minecraft:ui.button.click", 1, 1)
                     return
                 }
 
@@ -838,7 +777,7 @@ export class KeybindInput {
                             this.pendingModifierKey = null
                             this.updateText()
                             this.callOnChanged()
-                            PlaySound("gui.button.press", 1, 1)
+                            PlaySound("minecraft:ui.button.click", 1, 1)
                         }
                     })
                     return
@@ -860,7 +799,7 @@ export class KeybindInput {
                 this.ignoreUntilRelease = true
                 this.updateText()
                 this.callOnChanged()
-                PlaySound("gui.button.press", 1, 1)
+                PlaySound("minecraft:ui.button.click", 1, 1)
             }),
             register("guiMouseClick", (mx, my, mb, _, event) => {
                 if (!this.isActive) return
@@ -877,12 +816,9 @@ export class KeybindInput {
                     shift: ZKeys.isShiftDown(),
                 }
                 this.ignoreUntilRelease = true
-                PlaySound("gui.button.press", 1, 1)
+                PlaySound("minecraft:ui.button.click", 1, 1)
                 this.updateText()
                 this.callOnChanged()
-                if (isLegacy) {
-                    cancel(event)
-                }
             }),
             register("guiClosed", () => {
                 if (this.isActive) {
@@ -943,7 +879,7 @@ export class KeybindInput {
         return ZRenderLib.getStringWidth(text)
     }
     draw(drawContext, x, y) {
-        ZRenderLib.drawGUIStringRGBA(drawContext, this.isActive ? "> " + this.text + " <" : this.text, x + 2, y + 2, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
+        ZRenderLib.drawGUIString(drawContext, this.isActive ? "> " + this.text + " <" : this.text, x + 2, y + 2, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
     }
     onChanged(cb) {
         this._onChanged.push(cb)
