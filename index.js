@@ -59,7 +59,7 @@ export class ZConfigSettings {
         return this.gui.isOpen() || Variables.globalConfig.gui.isOpen()
     }
 
-    checkDependencies = (requires) => {
+    checkDependencies(requires) {
         if (!requires || requires.length == 0) return true
         return requires.every(requiresData => {
             const dependsOnVarName = Object.keys(requiresData)[0]
@@ -74,7 +74,7 @@ export class ZConfigSettings {
         })
     }
 
-    IsElementHidden = (element) => {
+    IsElementHidden(element) {
         if (element.hidden) return true
         if (element.hideIf) {
             if (element.hideIf(this.data.persistent[element.varname].value)) return true
@@ -83,7 +83,7 @@ export class ZConfigSettings {
         return false
     }
 
-    ResetOption = (optionOrVarname) => {
+    ResetOption(optionOrVarname) {
         if (typeof optionOrVarname == "string") {
             optionOrVarname = this.data.allOptions[optionOrVarname]
         }
@@ -110,17 +110,14 @@ export class ZConfigSettings {
             }
         } else {
             option.value = JSON.parse(JSON.stringify(option.placeholder))
-            // This is awful, but imports apparently aren't loaded here
-            const utils = require(`../ZConfig/utils`)
             if (option.type == "color") {
-                utils.ResetColorPickerFromRGB(option, option.placeholder)
+                Utils.ResetColorPickerFromRGB(option, option.placeholder)
             } else if (option.type == "slider") {
-                utils.UpdateInputFieldText(option, option.value)
+                Utils.UpdateInputFieldText(option, option.value)
             } else if (option.type == "text") {
-                utils.UpdateInputFieldText(option, option.value)
+                Utils.UpdateInputFieldText(option, option.value)
             } else if (option.type == "keybind") {
-                const variables = require("../ZConfig/variables")
-                variables.inputs[option.varname].reset(option.placeholder)
+                Variables.inputs[option.varname].reset(option.placeholder)
                 option.extraPersistent = JSON.parse(JSON.stringify(option.extra.persistentPlaceholder))
             }
         }
@@ -1304,22 +1301,22 @@ export class ZConfigSettings {
         }).setName(name).setAliases(aliases)
         return this
     }
-    registerListener = (name, callback) => {
+    registerListener(name, callback) {
         if (!this.listeners[name]) {
             this.listeners[name] = []
         }
         this.listeners[name].push(callback)
         return this
     }
-    addParagraph = (data) => {
+    addParagraph(data) {
         this.addMarkdown(data)
         return this
     }
-    addTextParagraph = (data) => {
+    addTextParagraph(data) {
         this.addMarkdown(data)
         return this
     }
-    addMarkdown = (data) => {
+    addMarkdown(data) {
         if (!data.value) {
             throw new Error("Markdown cannot be empty")
         }
@@ -1335,7 +1332,7 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addSlider = (data) => {
+    addSlider(data) {
         data.type = "slider"
         if (!data.options) {
             data.options = [0, 100]
@@ -1357,7 +1354,7 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addText = (data) => {
+    addText(data) {
         data.type = "text"
         if (!data.placeholder) {
             data.placeholder = isNullOrUndefined(data.value) ? "" : data.value
@@ -1368,11 +1365,11 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addTextInput = (data) => {
+    addTextInput(data) {
         this.addText(data)
         return this
     }
-    addNumber = (data) => {
+    addNumber(data) {
         data.type = "text"
         if (!data.extra) {
             data.extra = {
@@ -1388,11 +1385,11 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addNumberInput = (data) => {
+    addNumberInput(data) {
         this.addNumber(data)
         return this
     }
-    addPassword = (data) => {
+    addPassword(data) {
         data.type = "text"
         if (!data.extra) {
             data.extra = {
@@ -1408,23 +1405,23 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addPasswordInput = (data) => {
+    addPasswordInput(data) {
         this.addPassword(data)
         return this
     }
-    addCommand = (data) => {
+    addCommand(data) {
         data.type = "command"
         data.canReset = false
         this._addOption(data)
         return this
     }
-    addButton = (data) => {
+    addButton(data) {
         data.type = "button"
         data.canReset = false
         this._addOption(data)
         return this
     }
-    addSwitch = (data) => {
+    addSwitch(data) {
         data.type = "switch"
         if (!data.placeholder) {
             data.placeholder = isNullOrUndefined(data.value) ? false : data.value
@@ -1435,11 +1432,11 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addToggle = (data) => {
+    addToggle(data) {
         this.addSwitch(data)
         return this
     }
-    addColor = (data) => {
+    addColor(data) {
         data.type = "color"
         if (!data.placeholder) {
             data.placeholder = [255, 255, 255, 255]
@@ -1454,25 +1451,24 @@ export class ZConfigSettings {
             data.extra = {}
             data.extra.allowAlpha = isNullOrUndefined(data.allowAlpha) ? true : data.allowAlpha
 
-            // This is awful, but imports apparently aren't loaded here
-            require(`../ZConfig/utils`).ResetColorPickerFromRGB(data, data.placeholder)
+            Utils.ResetColorPickerFromRGB(data, data.placeholder)
         }
         this._addOption(data)
         return this
     }
-    addColour = (data) => {
+    addColour(data) {
         this.addColor(data)
         return this
     }
-    addColorPicker = (data) => {
+    addColorPicker(data) {
         this.addColor(data)
         return this
     }
-    addColourPicker = (data) => {
+    addColourPicker(data) {
         this.addColor(data)
         return this
     }
-    addMinecraftColor = (data) => {
+    addMinecraftColor(data) {
         data.type = "mccolor"
         if (!data.placeholder) {
             data.placeholder = ["", ""]
@@ -1483,7 +1479,7 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addDropDown = (data) => {
+    addDropDown(data) {
         if (!data.options) {
             throw new Error("Dropdown cannot be initialized without options")
         }
@@ -1497,11 +1493,11 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addDropdown = (data) => {
+    addDropdown(data) {
         this.addDropDown(data)
         return this
     }
-    addSelection = (data) => {
+    addSelection(data) {
         if (!data.options) {
             throw new Error("Selection cannot be initialized without options")
         }
@@ -1520,7 +1516,7 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addKeybind = (data) => {
+    addKeybind(data) {
         data.type = "keybind"
         if (!data.placeholder) {
             data.placeholder = isNullOrUndefined(data.value) ? "KEY_NONE" : data.value
@@ -1555,14 +1551,13 @@ export class ZConfigSettings {
         }
 
         data.setupCallback = (option) => {
-            // This is awful, but imports apparently aren't loaded here
-            require(`../ZConfig/elements`).setupKeybind(option, this)
+            Elements.setupKeybind(option, this)
         }
 
         this._addOption(data)
         return this
     }
-    addList = (data) => {
+    addList(data) {
         data.type = "list"
         if (!data.options) {
             throw new Error("List cannot be initialized without options")
@@ -1598,7 +1593,7 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addUnorderedList = (data) => {
+    addUnorderedList(data) {
         data.type = "unorderedList"
         if (!data.options) {
             throw new Error("List cannot be initialized without options")
@@ -1618,11 +1613,11 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addCustomList = (data) => {
+    addCustomList(data) {
         this.addUnorderedList(data)
         return this
     }
-    addCheckbox = (data) => {
+    addCheckbox(data) {
         data.type = "checkbox"
         if (!data.options) {
             throw new Error("Checkbox cannot be initialized without options")
@@ -1636,15 +1631,15 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addMultiCheckbox = (data) => {
+    addMultiCheckbox(data) {
         this.addCheckbox(data)
         return this
     }
-    addMultiCheckBox = (data) => {
+    addMultiCheckBox(data) {
         this.addCheckbox(data)
         return this
     }
-    addHud = (data) => {
+    addHud(data) {
         data.type = "hud"
         if (!data.hudData) {
             data.hudData = {}
@@ -1665,11 +1660,11 @@ export class ZConfigSettings {
         this._addOption(data)
         return this
     }
-    addHUD = (data) => {
+    addHUD(data) {
         this.addHud(data)
         return this
     }
-    addCategory = (name, options) => {
+    addCategory(name, options) {
         for (let option of options) {
             option.category = name
             switch (option.type) {
