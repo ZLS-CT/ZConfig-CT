@@ -1,384 +1,412 @@
 import * as ZRenderLib from "../ZRenderLib/index"
+import { PlaySound } from "ZCore"
 import * as Variables from "./variables"
-import * as Utils from "./utils"
 
-let huds = []
-let lastSelectedHud = null
-let lastOpenedGUI = null
-const hudGui = new Gui()
-const insetSpacing = 1
-const doubleInsetSpacing = insetSpacing * 2
+export const MIN_SCALE = 0.25
+export const MAX_SCALE = 5
+export const BUTTON_SIZE = 9
+export const MINIMIZED_HEIGHT = 12
 
-function snapToHudPosition(value, targets, threshold) {
-    for (let target of targets) {
-        if (Math.abs(value - target) < threshold) {
-            return target
-        }
-    }
-    return value
-}
-function snapToGrid(value, gridSpacing, threshold) {
-    const nearest = Math.round(value / gridSpacing) * gridSpacing
-    if (Math.abs(value - nearest) < threshold) {
-        return nearest
-    }
-    return value
+const MINIMIZED_INSET = (MINIMIZED_HEIGHT - BUTTON_SIZE) / 2
+const MINIMIZED_PADDING = 3
+const MINIMIZED_RADIUS = 3
+const BUTTON_RADIUS = 2
+const MAX_ATTACH_DEPTH = 16
+const ANCHORS = {
+    "top-left": [0, 0],
+    "top": [0.5, 0],
+    "top-right": [1, 0],
+    "left": [0, 0.5],
+    "center": [0.5, 0.5],
+    "right": [1, 0.5],
+    "bottom-left": [0, 1],
+    "bottom": [0.5, 1],
+    "bottom-right": [1, 1],
 }
 
-function snapHudPosition(hud, huds, screenWidth, screenHeight, backgroundLineSpacing, snapThreshold) {
-    let snapX = hud.x
-    let snapY = hud.y
-    let snapLines = [[], []]
+const huds = []
+const hudsByOption = new Map()
+const hudsById = new Map()
+const textWidthCache = new Map()
+let isEditorOpen = () => false
+let chatTargets = []
 
-    for (let hud2 of huds) {
-        if (hud2 == hud) continue
-
-        const hudEdgesX = [
-            hud2.x,
-            hud2.x + hud2.width * hud2.scaleX,
-            hud2.x + (hud2.width * hud2.scaleX) / 2
-        ]
-        const hudEdgesY = [
-            hud2.y,
-            hud2.y + hud2.height * hud2.scaleY,
-            hud2.y + (hud2.height * hud2.scaleY) / 2
-        ]
-        const edgesX = [
-            hud.x,
-            hud.x + hud.width * hud.scaleX,
-            hud.x + (hud.width * hud.scaleX) / 2
-        ]
-        const edgesY = [
-            hud.y,
-            hud.y + hud.height * hud.scaleY,
-            hud.y + (hud.height * hud.scaleY) / 2
-        ]
-
-        for (let i = 0; i < edgesX.length; i++) {
-            const snapped = snapToHudPosition(edgesX[i], hudEdgesX, snapThreshold)
-            if (snapped != edgesX[i]) {
-                snapX += snapped - edgesX[i]
-                snapLines[0].push({
-                    x: snapped,
-                    y: 0,
-                    width: 1,
-                    height: screenHeight
-                })
-                break
-            }
-        }
-        for (let i = 0; i < edgesY.length; i++) {
-            const snapped = snapToHudPosition(edgesY[i], hudEdgesY, snapThreshold)
-            if (snapped != edgesY[i]) {
-                snapY += snapped - edgesY[i]
-                snapLines[1].push({
-                    x: 0,
-                    y: snapped,
-                    width: screenWidth,
-                    height: 1
-                })
-                break
-            }
-        }
-    }
-
-    const edgesX = [
-        snapX,
-        snapX + hud.width * hud.scaleX,
-        snapX + (hud.width * hud.scaleX) / 2
-    ]
-    const edgesY = [
-        snapY,
-        snapY + hud.height * hud.scaleY,
-        snapY + (hud.height * hud.scaleY) / 2
-    ]
-
-    for (let i = 0; i < edgesX.length; i++) {
-        edgesX[i] = snapToGrid(edgesX[i], backgroundLineSpacing, snapThreshold)
-        // snapLines[0].push({
-        //     x: edgesX[i],
-        //     y: 0,
-        //     width: 1,
-        //     height: screenHeight
-        // })
-    }
-    for (let i = 0; i < edgesY.length; i++) {
-        edgesY[i] = snapToGrid(edgesY[i], backgroundLineSpacing, snapThreshold)
-        // snapLines[1].push({
-        //     x: 0,
-        //     y: edgesY[i],
-        //     width: screenWidth,
-        //     height: 1
-        // })
-    }
-
-    hud.x = edgesX[0]
-    hud.y = edgesY[0]
-    return [snapLines[0][0], snapLines[1][0]]
+export const setEditorOpenCheck = (check) => {
+    isEditorOpen = check
 }
 
-function scaleHudWithSnapping(mx, my, hud, huds, screenWidth, screenHeight, backgroundLineSpacing, snapThreshold, isShiftDown) {
-    let newScaleX = (mx - hud.x) / hud.width
-    let newScaleY = (my - hud.y) / hud.height
-    let snapLines = [[], []]
+export const isLeftMouseButton = (button) => button == ZKeys.getKeyCode("LEFT_MOUSE") + 100
 
-    let newWidth = hud.width * newScaleX
-    let newHeight = hud.height * newScaleY
-    if (isShiftDown) {
-        const uniform = Math.max(newWidth, newHeight)
-        newWidth = uniform
-        newHeight = uniform
+export const getColors = () => Variables.globalColors ?? Variables.colorPresets.Default
+
+export const textShadow = () => !Variables.globalConfig || Variables.globalConfig.globalTextShadow !== false
+
+export const textWidth = (text) => {
+    let width = textWidthCache.get(text)
+    if (width === undefined) {
+        width = ZRenderLib.getStringWidth(text)
+        textWidthCache.set(text, width)
     }
-
-    newWidth = snapToGrid(hud.x + newWidth, backgroundLineSpacing, snapThreshold) - hud.x
-    newHeight = snapToGrid(hud.y + newHeight, backgroundLineSpacing, snapThreshold) - hud.y
-
-    for (let hud2 of huds) {
-        if (hud2 == hud) continue
-
-        const hudEdgesX = [
-            hud2.x,
-            hud2.x + hud2.width * hud2.scaleX,
-            hud2.x + (hud2.width * hud2.scaleX) / 2
-        ]
-        const hudEdgesY = [
-            hud2.y,
-            hud2.y + hud2.height * hud2.scaleY,
-            hud2.y + (hud2.height * hud2.scaleY) / 2
-        ]
-
-        const right = hud.x + newWidth
-        const bottom = hud.y + newHeight
-        for (let edge of hudEdgesX) {
-            if (Math.abs(right - edge) < snapThreshold) {
-                newWidth = edge - hud.x
-                snapLines[0].push({
-                    x: edge,
-                    y: 0,
-                    width: 1,
-                    height: screenHeight
-                })
-                break
-            }
-        }
-        for (let edge of hudEdgesY) {
-            if (Math.abs(bottom - edge) < snapThreshold) {
-                newHeight = edge - hud.y
-                snapLines[1].push({
-                    x: 0,
-                    y: edge,
-                    width: screenWidth,
-                    height: 1
-                })
-                break
-            }
-        }
-    }
-
-    hud.scaleX = newWidth / hud.width
-    hud.scaleY = newHeight / hud.height
-    return [snapLines[0][0], snapLines[1][0]]
+    return width
 }
 
-function clampHudToScreen(hud, screenWidth, screenHeight) {
-    if (hud.x < 0) {
-        hud.x = 0
-    }
-    if (hud.y < 0) {
-        hud.y = 0
-    }
-    if (hud.x + hud.width * hud.scaleX > screenWidth) {
-        hud.x = screenWidth - hud.width * hud.scaleX
-    }
-    if (hud.y + hud.height * hud.scaleY > screenHeight) {
-        hud.y = screenHeight - hud.height * hud.scaleY
-    }
+export const clampScale = (scale, precision = 100) => {
+    const rounded = Math.round(scale * precision) / precision
+    return Math.min(MAX_SCALE, Math.max(MIN_SCALE, rounded))
+}
 
-    if (hud.scaleX < 0.1) {
-        hud.scaleX = 0.1
-    }
-    if (hud.scaleY < 0.1) {
-        hud.scaleY = 0.1
+export const pickAnchor = (center, size) => {
+    if (center < size / 3) return 0
+    if (center > size * 2 / 3) return 1
+    return 0.5
+}
+
+const ATTACH_KEYS = ["parentX", "parentY", "selfX", "selfY", "x", "y"]
+
+const copyAttach = (attach) => attach ? {
+    to: attach.to,
+    parentX: attach.parentX,
+    parentY: attach.parentY,
+    selfX: attach.selfX,
+    selfY: attach.selfY,
+    x: attach.x,
+    y: attach.y,
+} : null
+
+const attachesEqual = (a, b) => {
+    if (!a || !b) return !a && !b
+    return a.to == b.to && ATTACH_KEYS.every(key => a[key] == b[key])
+}
+
+const normalizeAttach = (attach) => {
+    if (!attach || typeof attach != "object" || typeof attach.to != "string") return null
+    if (!ATTACH_KEYS.every(key => typeof attach[key] == "number")) return null
+    return copyAttach(attach)
+}
+
+export const copyState = (state) => ({
+    anchorX: state.anchorX,
+    anchorY: state.anchorY,
+    x: state.x,
+    y: state.y,
+    scale: state.scale,
+    minimized: state.minimized,
+    attach: copyAttach(state.attach),
+})
+
+export const statesEqual = (a, b) => a.anchorX == b.anchorX && a.anchorY == b.anchorY && a.x == b.x && a.y == b.y && a.scale == b.scale && a.minimized == b.minimized && attachesEqual(a.attach, b.attach)
+
+export const createDefaultState = (def) => {
+    const position = def.defaultPosition ?? {}
+    const anchor = ANCHORS[position.anchor ?? "top-left"]
+    if (!anchor) throw new Error(`Unknown HUD anchor "${position.anchor}"`)
+    return {
+        anchorX: anchor[0],
+        anchorY: anchor[1],
+        x: position.x ?? 0,
+        y: position.y ?? 0,
+        scale: clampScale(def.defaultScale ?? 1),
+        minimized: false,
+        attach: null,
     }
 }
 
-hudGui.registerDraw((drawContext, mx, my, partialTicks) => {
+const normalizeState = (value, defaults) => {
+    const state = copyState(defaults)
+    if (value && typeof value == "object") {
+        for (let key in defaults) {
+            if (key != "attach" && typeof value[key] == typeof defaults[key]) state[key] = value[key]
+        }
+        state.attach = normalizeAttach(value.attach)
+    }
+    state.scale = clampScale(state.scale)
+    return state
+}
+
+export const contains = (rect, x, y) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+
+const snapToPixel = (position, size, screenSize, guiScale) => Math.round(Math.min(Math.max(position, 0), Math.max(0, screenSize - size)) * guiScale) / guiScale
+
+export const layoutHuds = (items, screenWidth, screenHeight, guiScale) => {
+    const contents = new Map()
+    items.forEach(item => contents.set(item.hud, item.content))
+    const resolved = new Set()
+    const resolve = (hud, depth) => {
+        if (resolved.has(hud)) return hud.rect
+        resolved.add(hud)
+        const parent = depth < MAX_ATTACH_DEPTH ? hud.getParent() : null
+        const parentRect = parent ? resolve(parent, depth + 1) : null
+        const content = contents.has(hud) ? contents.get(hud) : hud.getContent(true)
+        return hud.layout(content, screenWidth, screenHeight, guiScale, parentRect)
+    }
+    items.forEach(item => resolve(item.hud, 0))
+}
+
+export class HudElement {
+    constructor(option, config, def) {
+        if (typeof def.content != "function") throw new Error(`HUD "${option.varname}" needs a content function.`)
+        this.option = option
+        this.config = config
+        this.def = def
+        this.id = `${config.moduleName}:${option.varname}`
+        this.defaults = createDefaultState(def)
+        this.rect = { x: 0, y: 0, width: 0, height: 0, scale: 1, minimized: false, radius: 0 }
+        option.placeholder = copyState(this.defaults)
+        option.value = normalizeState(option.value, this.defaults)
+    }
+
+    get state() {
+        return this.option.value
+    }
+
+    set state(value) {
+        this.option.value = copyState(value)
+    }
+
+    getTitle() {
+        const title = this.def.title ?? this.option.name
+        return typeof title == "function" ? title() : title
+    }
+
+    isAvailable() {
+        if (this.def.enabled && !this.def.enabled()) return false
+        const option = this.option
+        if (option.hidden) return false
+        return !option.hideIf || !option.hideIf(option.value)
+    }
+
+    isFeatureOn() {
+        return this.config.checkDependencies(this.option.requires)
+    }
+
+    isEnabled() {
+        return this.isAvailable() && this.isFeatureOn()
+    }
+
+    canToggleFeature() {
+        const requires = this.option.requires ?? []
+        if (this.isFeatureOn()) return requires.some(requirement => requirement[Object.keys(requirement)[0]] === true)
+        return requires.every(requirement => typeof requirement[Object.keys(requirement)[0]] != "function" || this.config.checkDependencies([requirement]))
+    }
+
+    setFeatureOn(on) {
+        const requires = this.option.requires ?? []
+        if (on) {
+            requires.forEach(requirement => {
+                if (this.config.checkDependencies([requirement])) return
+                const varname = Object.keys(requirement)[0]
+                this.config.SetOptionValue(varname, requirement[varname])
+            })
+            return
+        }
+        for (let i = requires.length - 1; i >= 0; i--) {
+            let varname = Object.keys(requires[i])[0]
+            if (requires[i][varname] !== true) continue
+            this.config.SetOptionValue(varname, false)
+            return
+        }
+    }
+
+    isVisible() {
+        return !this.def.visible || this.def.visible()
+    }
+
+    getContent(preview) {
+        return this.def.content(preview) ?? null
+    }
+
+    minimizedWidth() {
+        return MINIMIZED_PADDING + textWidth(this.getTitle()) + 4 + BUTTON_SIZE + MINIMIZED_INSET
+    }
+
+    getParent() {
+        const attach = this.state.attach
+        return attach ? hudsById.get(attach.to) ?? null : null
+    }
+
+    isAttachedTo(other) {
+        let parent = this.getParent()
+        for (let depth = 0; parent && depth < MAX_ATTACH_DEPTH; depth++) {
+            if (parent === other) return true
+            parent = parent.getParent()
+        }
+        return false
+    }
+
+    layout(content, screenWidth, screenHeight, guiScale, parentRect) {
+        const state = this.state
+        const minimized = state.minimized
+        let width = 0
+        let height = 0
+        if (content) {
+            width = minimized ? this.minimizedWidth() : content.width * state.scale
+            height = minimized ? MINIMIZED_HEIGHT : content.height * state.scale
+        }
+        const attach = state.attach
+        let x
+        let y
+        if (attach && parentRect) {
+            x = parentRect.x + attach.parentX * parentRect.width - attach.selfX * width + attach.x
+            y = parentRect.y + attach.parentY * parentRect.height - attach.selfY * height + attach.y
+        } else {
+            x = state.anchorX * (screenWidth - width) + state.x
+            y = state.anchorY * (screenHeight - height) + state.y
+        }
+        const rect = this.rect
+        rect.x = snapToPixel(x, width, screenWidth, guiScale)
+        rect.y = snapToPixel(y, height, screenHeight, guiScale)
+        rect.width = width
+        rect.height = height
+        rect.scale = state.scale
+        rect.minimized = minimized
+        rect.radius = minimized ? MINIMIZED_RADIUS : content && content.cornerRadius ? content.cornerRadius * state.scale : 0
+        return rect
+    }
+
+    place(x, y, width, height, screenWidth, screenHeight, guiScale, reanchor) {
+        x = snapToPixel(x, width, screenWidth, guiScale)
+        y = snapToPixel(y, height, screenHeight, guiScale)
+        const state = this.state
+        if (reanchor) {
+            state.anchorX = pickAnchor(x + width / 2, screenWidth)
+            state.anchorY = pickAnchor(y + height / 2, screenHeight)
+        }
+        state.x = x - state.anchorX * (screenWidth - width)
+        state.y = y - state.anchorY * (screenHeight - height)
+        const attach = state.attach
+        const parent = this.getParent()
+        if (!attach || !parent) return
+        const parentRect = parent.rect
+        attach.x = x - (parentRect.x + attach.parentX * parentRect.width - attach.selfX * width)
+        attach.y = y - (parentRect.y + attach.parentY * parentRect.height - attach.selfY * height)
+    }
+
+    buttonInset() {
+        const rect = this.rect
+        if (rect.minimized) return MINIMIZED_INSET
+        return Math.min(3, Math.max(1, rect.radius - BUTTON_RADIUS))
+    }
+
+    minimizeButton() {
+        return this.closeButton()
+    }
+
+    closeButton() {
+        const inset = this.buttonInset()
+        const rect = this.rect
+        return { x: rect.x + rect.width - BUTTON_SIZE - inset, y: rect.y + inset, width: BUTTON_SIZE, height: BUTTON_SIZE }
+    }
+}
+
+export const drawContent = (drawContext, content, rect) => {
+    ZRenderLib.pushMatrix()
+    try {
+        ZRenderLib.translateMatrix(rect.x, rect.y)
+        ZRenderLib.scaleMatrix(rect.scale)
+        content.draw(drawContext)
+    } finally {
+        ZRenderLib.popMatrix()
+    }
+}
+
+export const drawMinimized = (drawContext, hud, rect, highlighted, buttonHovered) => {
+    const colors = getColors()
+    ZRenderLib.drawRoundedRect(drawContext, rect.x, rect.y, rect.width, rect.height, MINIMIZED_RADIUS, highlighted ? [45, 45, 45, 220] : [20, 20, 20, 190])
+    drawIconButton(drawContext, hud.minimizeButton(), "expand", buttonHovered)
+    ZRenderLib.drawGUIString(drawContext, hud.getTitle(), rect.x + MINIMIZED_PADDING, rect.y + 2, colors.text, 1, false, textShadow(), 512)
+}
+
+export const drawOutline = (drawContext, x, y, width, height, color, thickness = 1) => {
+    const guiScale = ZRenderLib.getGUIScale()
+    const left = Math.round(x * guiScale) / guiScale
+    const top = Math.round(y * guiScale) / guiScale
+    const right = Math.round((x + width) * guiScale) / guiScale
+    const bottom = Math.round((y + height) * guiScale) / guiScale
+    ZRenderLib.drawRect(drawContext, left, top, right - left + thickness, thickness, color)
+    ZRenderLib.drawRect(drawContext, left, bottom, right - left + thickness, thickness, color)
+    ZRenderLib.drawRect(drawContext, left, top + thickness, thickness, bottom - top - thickness, color)
+    ZRenderLib.drawRect(drawContext, right, top + thickness, thickness, bottom - top - thickness, color)
+}
+
+export const drawIconButton = (drawContext, rect, icon, hovered) => {
+    const colors = getColors()
+    const background = hovered ? colors.primary : [0, 0, 0, 170]
+    const iconColor = hovered ? colors.text : [220, 220, 220, 255]
+    const x = rect.x
+    const y = rect.y
+    const size = rect.width
+    ZRenderLib.drawRoundedRect(drawContext, x, y, size, size, 2, background)
+    switch (icon) {
+        case "minimize":
+            ZRenderLib.drawRect(drawContext, x + 2, y + size / 2, size - 4, 1, iconColor)
+            break
+        case "expand":
+            drawOutline(drawContext, x + 2, y + 2, size - 5, size - 5, iconColor)
+            break
+        case "close":
+            ZRenderLib.drawGUILine(drawContext, x + 2.5, y + 2.5, x + size - 2.5, y + size - 2.5, iconColor, 1)
+            ZRenderLib.drawGUILine(drawContext, x + size - 2.5, y + 2.5, x + 2.5, y + size - 2.5, iconColor, 1)
+            break
+    }
+}
+
+export const registerHud = (option, config, def) => {
+    const hud = new HudElement(option, config, def)
+    huds.push(hud)
+    hudsByOption.set(option, hud)
+    hudsById.set(hud.id, hud)
+    return hud
+}
+
+export const getHuds = () => huds
+
+export const getHudForOption = (option) => hudsByOption.get(option) ?? null
+
+export const getHudById = (id) => hudsById.get(id) ?? null
+
+register("RenderHudOverlay", (drawContext) => {
+    chatTargets = []
+    if (huds.length == 0 || isEditorOpen() || !World.isLoaded()) return
     const screenSize = ZRenderLib.getScreenSize()
-    const screenWidth = screenSize.width
-    const screenHeight = screenSize.height
-    const backgroundLineSpacing = 16
-    const backgroundLineColor = [255, 255, 255, 50]
-    const snapThreshold = 5
-    const baseNudgeAmount = 2
-
-    ZRenderLib.drawRectRGBA(drawContext, 0, 0, screenWidth, screenHeight, 0, 0, 0, 100)
-    for (let i = 0; i < screenWidth / backgroundLineSpacing; i++) {
-        ZRenderLib.drawRect(drawContext, i * backgroundLineSpacing - 1, 0, 1, screenHeight, backgroundLineColor)
+    const guiScale = ZRenderLib.getGUIScale()
+    const inChat = Client.isInChat()
+    const mouseX = inChat ? Client.getMouseX() : -1
+    const mouseY = inChat ? Client.getMouseY() : -1
+    const items = []
+    for (let i = 0; i < huds.length; i++) {
+        let hud = huds[i]
+        if (!hud.isVisible() || !hud.isEnabled()) continue
+        let content = hud.getContent(false)
+        if (content) items.push({ hud, content })
     }
-    for (let i = 0; i < screenHeight / backgroundLineSpacing; i++) {
-        ZRenderLib.drawRect(drawContext, 0, i * backgroundLineSpacing - 1, screenWidth, 1, backgroundLineColor)
-    }
-
-    let hoveredHud = null
-    for (let hud of huds) {
-        let isHovered = false
-        const hudWidth = hud.width * hud.scaleX
-        const hudHeight = hud.height * hud.scaleY
-
-        // Scale handle
-        if (Utils.isMouseover(mx, my, hud.x + hudWidth - 4, hud.y + hudHeight - 4, 8, 8)) {
-            ZRenderLib.drawRectRGBA(drawContext, hud.x + hudWidth - 4, hud.y + hudHeight - 4, 8, 8, 255, 255, 255, 255)
-            if (Utils.isLeftMouseButtonClicked()) {
-                hud.scaleClicked = true
-                hud.scaleTime = Date.now()
-            } else if (!ZKeys.isLeftMouseButtonDown()) {
-                hud.scaleClicked = false
-            }
+    layoutHuds(items, screenSize.width, screenSize.height, guiScale)
+    for (let i = 0; i < items.length; i++) {
+        let hud = items[i].hud
+        let rect = hud.rect
+        let hovered = inChat && contains(rect, mouseX, mouseY)
+        if (rect.minimized) {
+            drawMinimized(drawContext, hud, rect, hovered, hovered)
         } else {
-            ZRenderLib.drawRectRGBA(drawContext, hud.x + hudWidth - 4, hud.y + hudHeight - 4, 8, 8, 255, 255, 255, 150)
-        }
-
-        if (Utils.isMouseover(mx, my, hud.x, hud.y, hudWidth, hudHeight)) {
-            hoveredHud = hud
-            isHovered = true
-            if (Utils.isLeftMouseButtonClicked()) {
-                hud.time = Date.now()
-                hud.clicked = true
-                hud.offsetX = mx - hud.x
-                hud.offsetY = my - hud.y
+            drawContent(drawContext, items[i].content, rect)
+            if (hovered) {
+                let button = hud.minimizeButton()
+                drawIconButton(drawContext, button, "minimize", contains(button, mouseX, mouseY))
             }
         }
-
-        let snapLines = []
-        if (hud.clicked) {
-            if (!ZKeys.isLeftMouseButtonDown()) {
-                hud.clicked = false
-            }
-
-            hud.x = mx - hud.offsetX
-            hud.y = my - hud.offsetY
-
-            if (!ZKeys.isShiftDown()) {
-                snapLines.push(...snapHudPosition(hud, huds, screenWidth, screenHeight, backgroundLineSpacing, snapThreshold))
-            }
-        }
-        if (hud.scaleClicked) {
-            snapLines.push(...scaleHudWithSnapping(mx, my, hud, huds, screenWidth, screenHeight, backgroundLineSpacing, snapThreshold, ZKeys.isShiftDown()))
-        }
-
-        let isSelected = false
-        if (hud.clicked || hud.scaleClicked) {
-            lastSelectedHud = hud
-            isSelected = true
-        } else if (hud == lastSelectedHud) {
-            isSelected = true
-        }
-        clampHudToScreen(hud, screenWidth, screenHeight)
-
-        // Draw HUD
-        if (hud.onDraw) {
-            hud.onDraw(drawContext, hud.title, hud.x, hud.y, hudWidth, hudHeight, hud.scaleX, hud.scaleY, isHovered, isSelected)
-        } else {
-            ZRenderLib.drawRect(drawContext, hud.x, hud.y, hudWidth, hudHeight, [...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100])
-            ZRenderLib.drawGUIString(drawContext, hud.title, hud.x, hud.y, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
-        }
-
-        // Draw snap lines
-        for (let line of snapLines) {
-            if (!line) continue
-            ZRenderLib.drawRect(drawContext, line.x, line.y, line.width, line.height, ZRenderLib.GREEN)
-        }
-
-        let info = ""
-        if (hud.clicked) {
-            info = `PositionX: ${Math.round(hud.x)}, PositionY: ${Math.round(hud.y)}`
-        } else if (hud.scaleClicked) {
-            info = `ScaleX: ${hud.scaleX.toFixed(2)}, ScaleY: ${hud.scaleY.toFixed(2)}`
-        }
-
-        if (info) {
-            ZRenderLib.drawGUIStringRGBA(
-                drawContext,
-                info,
-                hud.x + 4,
-                hud.y - 15,
-                255, 255, 255, 255,
-                2, false,
-                Variables.globalConfig.globalTextShadow,
-                512, 1
-            )
-        }
-    }
-
-    const hudToNudge = hoveredHud || lastSelectedHud
-    if (hudToNudge) {
-        let nudgeMultiplier = 1
-        if (ZKeys.isCtrlDown()) nudgeMultiplier = 0.25
-        if (ZKeys.isAltDown()) nudgeMultiplier = 2
-        if (ZKeys.isShiftDown()) nudgeMultiplier = 5
-        const nudgeAmount = (baseNudgeAmount * partialTicks) * nudgeMultiplier
-
-        if (ZKeys.isKeyNameDown("KEY_W") || ZKeys.isKeyNameDown("KEY_UP")) hudToNudge.y -= nudgeAmount
-        if (ZKeys.isKeyNameDown("KEY_S") || ZKeys.isKeyNameDown("KEY_DOWN")) hudToNudge.y += nudgeAmount
-        if (ZKeys.isKeyNameDown("KEY_A") || ZKeys.isKeyNameDown("KEY_LEFT")) hudToNudge.x -= nudgeAmount
-        if (ZKeys.isKeyNameDown("KEY_D") || ZKeys.isKeyNameDown("KEY_RIGHT")) hudToNudge.x += nudgeAmount
-        clampHudToScreen(hudToNudge, screenWidth, screenHeight)
-    }
-
-    // X close button
-    const buttonSize = 32
-    const buttonPadding = 8
-    const buttonX = screenWidth - buttonSize - buttonPadding
-    const buttonY = buttonPadding
-    let buttonColor = Variables.globalColors.primary
-    let closeGUI = false
-    if (Utils.isMouseover(mx, my, buttonX, buttonY, buttonSize, buttonSize)) {
-        buttonColor = Variables.globalColors.bright
-        if (Utils.isLeftMouseButtonClicked()) {
-            closeGUI = true
-        }
-    }
-
-    ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonSize + doubleInsetSpacing, buttonSize + doubleInsetSpacing, 8, Variables.globalColors.tertiary)
-    ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonSize, buttonSize, 7, buttonColor)
-    ZRenderLib.drawImage(drawContext, Variables.backIcon, buttonX + 4, buttonY + 4, buttonSize - buttonPadding, buttonSize - buttonPadding, Variables.globalColors.text)
-    if (ZKeys.isEscapeDown()) {
-        closeGUI = true
-    }
-
-    if (closeGUI) {
-        if (lastOpenedGUI) {
-            lastOpenedGUI.open()
-        } else {
-            hudGui.close()
-        }
+        if (inChat) chatTargets.push(hud)
     }
 })
 
-export const openHudGui = (lastGUI) => {
-    lastSelectedHud = null
-    lastOpenedGUI = lastGUI
-    hudGui.open()
-}
-
-export const createHud = (title, x, y, width, height, scaleX, scaleY, onDraw) => {
-    const obj = {
-        title,
-        x,
-        y,
-        width,
-        height,
-        scaleX,
-        scaleY,
-        onDraw,
-        isOpen: function() {
-            return hudGui.isOpen()
-        },
-        delete: function() {
-            huds = huds.filter(hud => hud !== obj)
-        },
+register("guiMouseClick", (mouseX, mouseY, button, pressed, screen, event) => {
+    if (!pressed || !isLeftMouseButton(button) || chatTargets.length == 0 || !Client.isInChat()) return
+    for (let i = chatTargets.length - 1; i >= 0; i--) {
+        let hud = chatTargets[i]
+        let target = hud.rect.minimized ? hud.rect : hud.minimizeButton()
+        if (!contains(target, mouseX, mouseY)) continue
+        hud.state.minimized = !hud.state.minimized
+        hud.config.data.save()
+        PlaySound("minecraft:ui.button.click", 1, 1)
+        cancel(event)
+        return
     }
-
-    huds.push(obj)
-    return obj
-}
+})

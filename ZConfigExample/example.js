@@ -2,6 +2,23 @@ import "../ZConfig/globalConfig"
 import { ZConfigSettings } from "../ZConfig/index.js"
 import * as ZRenderLib from "../ZRenderLib/index"
 
+const simpleHudContent = {
+    width: 100,
+    height: 20,
+    draw: (drawContext) => {
+        ZRenderLib.drawRectRGBA(drawContext, 0, 0, 100, 20, 90, 102, 255, 120)
+        ZRenderLib.drawGUIString(drawContext, "Simple Hud 1", 4, 6)
+    },
+}
+const sneakingHudContent = {
+    width: 75,
+    height: 50,
+    draw: (drawContext) => {
+        ZRenderLib.drawRoundedRect(drawContext, 0, 0, 75, 50, 4, [30, 30, 30, 160])
+        ZRenderLib.drawGUIString(drawContext, "Sneaking", 4, 4)
+    },
+}
+
 const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigExample", "ZConfigExampleSettings.json")
     .command("zconfigexample")
     .addParagraph({
@@ -59,34 +76,23 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         group: "Debug",
         name: "Hud Example 1",
         description: "A simple hud that can be moved around",
-        hudData: {
-            hudTitle: "Simple Hud 1",
-            baseX: 100,
-            baseY: 100,
-            baseWidth: 100,
-            baseHeight: 20,
-            onDraw: (title, x, y, width, height, scaleX, scaleY, isHovered, isSelected) => {
-                ZRenderLib.drawRectRGBA(x, y, width, height, ...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100)
-                ZRenderLib.drawGUIStringRGBA(title, x, y, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
-            }
-        }
+        hud: {
+            title: "Simple Hud 1",
+            defaultPosition: { anchor: "top-left", x: 100, y: 100 },
+            content: () => simpleHudContent,
+        },
     })
     .addHud({
         varname: "simpleHud2",
         group: "Debug",
         name: "Hud Example 2",
-        description: "A simple hud that can be moved around",
-        hudData: {
-            hudTitle: "Simple Hud 2",
-            baseX: 250,
-            baseY: 250,
-            baseWidth: 75,
-            baseHeight: 50,
-            onDraw: (title, x, y, width, height, scaleX, scaleY, isHovered, isSelected) => {
-                ZRenderLib.drawRectRGBA(x, y, width, height, ...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100)
-                ZRenderLib.drawGUIStringRGBA(title, x, y, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
-            }
-        }
+        description: "A hud that only draws while sneaking",
+        hud: {
+            title: "Simple Hud 2",
+            defaultPosition: { anchor: "bottom-right", x: -4, y: -4 },
+            defaultScale: 1.5,
+            content: (preview) => preview || ZPlayer.isSneaking() ? sneakingHudContent : null,
+        },
     })
     .addColorPicker({
         varname: "simpleColorPicker",

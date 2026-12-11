@@ -123,7 +123,7 @@ export const encodePreset = (presetName, presetData) => {
         bytes[i++] = nameBytes[n]
     }
     for (let k = 0; k < 10; k++) {
-        const a = presetData[k]
+        let a = presetData[k]
         bytes[i++] = numberToByte(a[0])
         bytes[i++] = numberToByte(a[1])
         bytes[i++] = numberToByte(a[2])

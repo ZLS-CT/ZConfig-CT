@@ -101,7 +101,7 @@ export const drawMarkdown = (mx, my, x, y, width, option) => {
                         drawRoundedRect(drawContext, element.outlineX + x, element.outlineY + y, element.outlineW, element.outlineH, 4, primaryColor)
                         drawRoundedRect(drawContext, element.innerX + x, element.innerY + y, element.innerW, element.innerH, 3, tertiaryColor)
                         for (let j = 0; j < element.lines.length; j++) {
-                            const line = element.lines[j]
+                            let line = element.lines[j]
                             drawGUIString(drawContext, line.text, line.x + x, line.y + y, line.color, 1, false, textShadow, 512)
                         }
                         break
@@ -145,15 +145,15 @@ function parseMarkdown(content, width) {
     const lines = splitIntoLines(content, width)
     const { getStringWidth, YELLOW, WHITE } = ZRenderLib
 
-    for (const line of lines) {
+    for (let line of lines) {
         currentY += 12
 
-        const trimmedLine = line.trim()
+        let trimmedLine = line.trim()
         if (trimmedLine.startsWith("```")) {
             if (trimmedLine == "```") {
                 currentY -= 12
             } else {
-                const codeText = line.replace("```", "")
+                let codeText = line.replace("```", "")
                 currentY += 4
                 codeBlockLines.push({
                     text: codeText,
@@ -165,11 +165,11 @@ function parseMarkdown(content, width) {
             }
 
             if (insideCodeBlock && codeBlockLines.length > 0) {
-                const maxWidth = Math.max(...codeBlockLines.map(l => l.width))
-                const totalHeight = codeBlockLines.length * 12
-                const padding = 4
-                const fx = codeBlockLines[0].x
-                const fy = codeBlockLines[0].y
+                let maxWidth = Math.max(...codeBlockLines.map(l => l.width))
+                let totalHeight = codeBlockLines.length * 12
+                let padding = 4
+                let fx = codeBlockLines[0].x
+                let fy = codeBlockLines[0].y
 
                 elements.push({
                     type: 'codeBlock',
@@ -203,10 +203,10 @@ function parseMarkdown(content, width) {
             continue
         }
 
-        const centeredMatch = line.match(/^(?:->(.+)<-|:(.+):)$/)
-        const isCentered = !!centeredMatch
-        const processLine = isCentered ? (centeredMatch[1] || centeredMatch[2]).trim() : line
-        const firstChar = processLine.trim()[0]
+        let centeredMatch = line.match(/^(?:->(.+)<-|:(.+):)$/)
+        let isCentered = !!centeredMatch
+        let processLine = isCentered ? (centeredMatch[1] || centeredMatch[2]).trim() : line
+        let firstChar = processLine.trim()[0]
 
         // Dividers
         if ((firstChar == '-' || firstChar == '*') && /^[-*]{3,}$/.test(processLine.trim())) {
@@ -222,11 +222,11 @@ function parseMarkdown(content, width) {
 
         // Headings
         if (firstChar == '#') {
-            const heading = processLine.match(/^(#{1,3}) (.+)/)
+            let heading = processLine.match(/^(#{1,3}) (.+)/)
             if (heading) {
-                const level = heading[1].length
-                const headingText = heading[2]
-                const headingX = isCentered ? currentX + (width - getStringWidth(headingText) * (1 + level)) / 2 : currentX
+                let level = heading[1].length
+                let headingText = heading[2]
+                let headingX = isCentered ? currentX + (width - getStringWidth(headingText) * (1 + level)) / 2 : currentX
                 elements.push({
                     type: 'heading',
                     text: headingText,
@@ -241,13 +241,13 @@ function parseMarkdown(content, width) {
 
         // Blockquotes
         if (firstChar == '>') {
-            const blockquote = processLine.match(/^(>+)\s(.+)/)
+            let blockquote = processLine.match(/^(>+)\s(.+)/)
             if (blockquote) {
-                const depth = blockquote[1].length
-                const prefix = ("§l|    §r").repeat(depth)
-                const bqText = blockquote[2]
-                const totalWidth = getStringWidth(prefix + bqText)
-                const bqX = isCentered ? currentX + (width - totalWidth) / 2 : currentX
+                let depth = blockquote[1].length
+                let prefix = ("§l|    §r").repeat(depth)
+                let bqText = blockquote[2]
+                let totalWidth = getStringWidth(prefix + bqText)
+                let bqX = isCentered ? currentX + (width - totalWidth) / 2 : currentX
                 elements.push({
                     type: 'blockquote',
                     text: bqText,
@@ -262,12 +262,12 @@ function parseMarkdown(content, width) {
 
         // Lists
         if (processLine[0] == ' ' || firstChar == '*') {
-            const list = processLine.match(/^(\s*)\* (.+)/)
+            let list = processLine.match(/^(\s*)\* (.+)/)
             if (list) {
-                const listText = list[2]
-                const indent = list[1].length * 4
-                const totalWidth = getStringWidth("• " + listText)
-                const listX = isCentered ? currentX + (width - totalWidth) / 2 + indent : currentX + indent
+                let listText = list[2]
+                let indent = list[1].length * 4
+                let totalWidth = getStringWidth("• " + listText)
+                let listX = isCentered ? currentX + (width - totalWidth) / 2 + indent : currentX + indent
                 elements.push({
                     type: 'list',
                     text: listText,
@@ -280,7 +280,7 @@ function parseMarkdown(content, width) {
 
         // Centered text
         if (isCentered) {
-            const textWidth = getStringWidth(processLine)
+            let textWidth = getStringWidth(processLine)
             elements.push({
                 type: 'centered',
                 text: processLine,
@@ -321,8 +321,8 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
     const codeRegex = /`(.+?)`/g
     let match
     while ((match = codeRegex.exec(paragraph)) !== null) {
-        const codeText = match[1]
-        const codeX = x + getStringWidth(paragraph.slice(0, match.index))
+        let codeText = match[1]
+        let codeX = x + getStringWidth(paragraph.slice(0, match.index))
 
         ZRenderLib.drawRoundedRect(drawContext, codeX - 2, y - 2, getStringWidth(codeText) + 3, 12, 4, darkColor)
         paragraph = paragraph.replace(match[0], "§7" + codeText + "§r")
@@ -334,9 +334,9 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
     let linkMatch
 
     while ((linkMatch = linkRegex.exec(paragraph)) !== null) {
-        const linkText = linkMatch[1]
-        const linkUrl = linkMatch[2]
-        const linkX = x + getStringWidth(paragraph.slice(0, linkMatch.index))
+        let linkText = linkMatch[1]
+        let linkUrl = linkMatch[2]
+        let linkX = x + getStringWidth(paragraph.slice(0, linkMatch.index))
 
         if (isMouseover(mx, my, linkX, y, getStringWidth(linkText), 10)) {
             if (ZKeys.isLeftMouseButtonDown() && ZKeys.getShouldClickLeft()) {
@@ -486,19 +486,19 @@ export const splitIntoLines = (string, desiredLength) => {
     const paragraphs = str.split(/\r?\n/)
     const lines = []
     for (let p = 0; p < paragraphs.length; p++) {
-        const paragraph = paragraphs[p]
+        let paragraph = paragraphs[p]
         if (paragraph.trim() == '') {
             lines.push(" ")
             continue
         }
-        const words = paragraph.split(" ")
+        let words = paragraph.split(" ")
         let currentLine = ""
         for (let w = 0; w < words.length; w++) {
-            const word = words[w]
+            let word = words[w]
             if (currentLine.length === 0) {
                 currentLine = word
             } else {
-                const candidate = currentLine + " " + word
+                let candidate = currentLine + " " + word
                 if (ZRenderLib.getStringWidth(candidate) <= desiredLength) {
                     currentLine = candidate
                 } else {
@@ -665,7 +665,7 @@ export class TextInput {
         let startIndex = 0
         if (this.scrollOffset > 0) {
             for (startIndex = 0; startIndex < text.length; startIndex++) {
-                const charWidth = ZRenderLib.getStringWidth(text[startIndex])
+                let charWidth = ZRenderLib.getStringWidth(text[startIndex])
                 if (realWidth + charWidth > this.scrollOffset) {
                     break
                 }

@@ -5,6 +5,7 @@ import * as Variables from "./variables"
 import * as Utils from "./utils"
 import * as Elements from "./elements"
 import * as Hud from "./hud"
+import * as HudEditor from "./hudEditor"
 
 const searchIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UISearchIcon.png`)
 const insetSpacing = 1
@@ -90,18 +91,11 @@ export class ZConfigSettings {
         const option = optionOrVarname
         if (!option || !option.canReset) return
         option.old = JSON.parse(JSON.stringify(option.value))
-        if (option.type == "hud") {
-            option.value.x = option.placeholder.baseX
-            option.value.y = option.placeholder.baseY
-            option.value.width = option.placeholder.baseWidth
-            option.value.height = option.placeholder.baseHeight
-            option.value.scaleX = option.placeholder.scaleX
-            option.value.scaleY = option.placeholder.scaleY
-        } else if (option.type == "list") {
+        if (option.type == "list") {
             for (let key in option.value) {
                 if (!(key in option.placeholder)) {
                     delete option.value[key]
-                    const optIndex = option.options.findIndex(opt => opt[1] == key)
+                    let optIndex = option.options.findIndex(opt => opt[1] == key)
                     if (optIndex != -1) option.options.splice(optIndex, 1)
                 }
             }
@@ -244,15 +238,15 @@ export class ZConfigSettings {
         const settingSorter = this.data.settingSorter
         const result = []
         for (let s = 0; s < subEntries.length; s++) {
-            const subName = subEntries[s][0]
-            const subData = subEntries[s][1]
-            const elements = Object.values(subData.elements)
+            let subName = subEntries[s][0]
+            let subData = subEntries[s][1]
+            let elements = Object.values(subData.elements)
             if (settingSorter) {
                 elements.sort((a, b) => settingSorter(a, b))
             } else {
                 elements.sort((a, b) => a.orderIndex - b.orderIndex)
             }
-            const trimmedName = subName.trim()
+            let trimmedName = subName.trim()
             result.push({
                 name: subName,
                 trimmedName: trimmedName,
@@ -277,28 +271,28 @@ export class ZConfigSettings {
         const hudElements = []
         const categorySubMap = new Map()
         for (let g = 0; g < groupEntries.length; g++) {
-            const groupName = groupEntries[g][0]
-            const groupData = groupEntries[g][1]
-            const groupCatKeys = Object.keys(groupData)
-            const groupLongest = Utils.getLongest(groupCatKeys).width + categoryPadding * 5
+            let groupName = groupEntries[g][0]
+            let groupData = groupEntries[g][1]
+            let groupCatKeys = Object.keys(groupData)
+            let groupLongest = Utils.getLongest(groupCatKeys).width + categoryPadding * 5
             if (groupLongest > categoryWidth) categoryWidth = groupLongest
             if (groupName == "default") continue
 
-            const catEntries = Object.entries(groupData)
+            let catEntries = Object.entries(groupData)
             if (this.data.categorySorter) {
                 catEntries.sort((a, b) => this.data.categorySorter(a, b))
             }
-            const categories = []
+            let categories = []
             for (let c = 0; c < catEntries.length; c++) {
-                const catName = catEntries[c][0]
-                const catData = catEntries[c][1]
+                let catName = catEntries[c][0]
+                let catData = catEntries[c][1]
                 if (catName == "default" || !catData.subcategories) continue
-                const subcategories = this._buildSortedSubcategories(catData.subcategories)
+                let subcategories = this._buildSortedSubcategories(catData.subcategories)
                 categorySubMap.set(catData, subcategories)
                 for (let s = 0; s < subcategories.length; s++) {
-                    const elems = subcategories[s].elements
+                    let elems = subcategories[s].elements
                     for (let e = 0; e < elems.length; e++) {
-                        if (elems[e].hudData) hudElements.push(elems[e])
+                        if (elems[e].type == "hud") hudElements.push(elems[e])
                     }
                 }
                 categories.push({
@@ -345,6 +339,40 @@ export class ZConfigSettings {
         })
 
         return index
+    }
+
+    GetAvailableHuds(hudOptions) {
+        const available = []
+        for (let i = 0; i < hudOptions.length; i++) {
+            let hud = Hud.getHudForOption(hudOptions[i])
+            if (hud && hud.isAvailable()) available.push(hud)
+        }
+        return available
+    }
+
+    SetOptionValue(varname, value) {
+        const option = this.data.allOptions[varname]
+        if (!option || option.value === value) return
+        const oldValue = option.value
+        option.old = oldValue
+        option.value = value
+        option.time = Date.now()
+        option.progress = 0
+        this.callOnChanged(option, oldValue)
+        option.old = null
+        this.data.save()
+    }
+
+    OpenHudEditor(selected = null) {
+        HudEditor.openEditor({
+            selected,
+            returnTo: () => this.reopen(),
+        })
+    }
+
+    reopen() {
+        this.restoreStateOnOpen = true
+        this.gui.open()
     }
 
     GetFirstVisibleCategory() {
@@ -398,9 +426,13 @@ export class ZConfigSettings {
 
         this.gui.registerOpened(() => {
             currentOpenedGUI = this.gui
+            if (this.restoreStateOnOpen) {
+                this.restoreStateOnOpen = false
+                return
+            }
             let selectedCategory = null
-            for (const groupData of Object.values(this.data.groups)) {
-                const groupHasVisibleElements = Object.values(groupData).some(categoryData => {
+            for (let groupData of Object.values(this.data.groups)) {
+                let groupHasVisibleElements = Object.values(groupData).some(categoryData => {
                     if (!categoryData.subcategories) return false
                     return Object.values(categoryData.subcategories).some(subcategory =>
                         Object.values(subcategory.elements).some(element =>
@@ -459,7 +491,7 @@ export class ZConfigSettings {
             const results = {}
 
             for (let i = 0; i < searchIndex.length; i++) {
-                const entry = searchIndex[i]
+                let entry = searchIndex[i]
                 if (entry.searchText.includes(lowerQuery)) {
                     if (!results[entry.moduleName]) {
                         results[entry.moduleName] = {}
@@ -677,14 +709,7 @@ export class ZConfigSettings {
                 ZRenderLib.drawGUIString(drawContext, globalSettingsButtonText, sidebarButtonX + (sidebarButtonWidth + 1) / 2 - globalSettingsButtonTextWidth / 2, lastSidebarButtonY + 2, globalSettingsButtonTextColor, 1, false, Variables.globalConfig.globalTextShadow, 512)
             }
 
-            let showEditHudButton = false
-            const hudElems = layout.hudElements
-            for (let hi = 0; hi < hudElems.length; hi++) {
-                if (!this.IsElementHidden(hudElems[hi])) {
-                    showEditHudButton = true
-                    break
-                }
-            }
+            const showEditHudButton = this.GetAvailableHuds(layout.hudElements).length > 0
 
             // Draw Edit HUD button
             const editHudText = "Edit HUD"
@@ -700,7 +725,7 @@ export class ZConfigSettings {
                     editHudButtonColor = colors.light
                     editHudButtonTextColor = ZRenderLib.YELLOW
                     if (Utils.isLeftMouseButtonClicked()) {
-                        Hud.openHudGui(currentOpenedGUI)
+                        this.OpenHudEditor()
                         return
                     }
                 }
@@ -735,15 +760,15 @@ export class ZConfigSettings {
             const sidebarRowWidth = categoryWidth - categoryPadding * 3
             const sidebarBaseX = iconWidth + categoryPadding
             for (let g = 0; g < layoutGroups.length; g++) {
-                const groupEntry = layoutGroups[g]
-                const groupCats = groupEntry.categories
-                const visibleCats = []
+                let groupEntry = layoutGroups[g]
+                let groupCats = groupEntry.categories
+                let visibleCats = []
                 for (let c = 0; c < groupCats.length; c++) {
-                    const catEntry = groupCats[c]
-                    const subs = catEntry.subcategories
+                    let catEntry = groupCats[c]
+                    let subs = catEntry.subcategories
                     let catVisible = false
                     for (let s = 0; s < subs.length && !catVisible; s++) {
-                        const elems = subs[s].elements
+                        let elems = subs[s].elements
                         for (let e = 0; e < elems.length; e++) {
                             if (!this.IsElementHidden(elems[e])) {
                                 catVisible = true
@@ -756,8 +781,8 @@ export class ZConfigSettings {
                 if (visibleCats.length === 0) continue
 
                 currentGroupCount++
-                const rX = sidebarBaseX
-                const rY = titleHeight + categoryPadding + i * 16 + sidebarScroll
+                let rX = sidebarBaseX
+                let rY = titleHeight + categoryPadding + i * 16 + sidebarScroll
                 if (rY + 14 > sidebarScissorY && rY < sidebarBottomY) {
                     ZRenderLib.drawGUIString(drawContext, groupEntry.label, rX + 4, rY, cText, 1, false, textShadow, 512)
                 }
@@ -765,12 +790,12 @@ export class ZConfigSettings {
 
                 // Draw sidebar categories
                 for (let c = 0; c < visibleCats.length; c++) {
-                    const catEntry = visibleCats[c]
-                    const rrX = rX + categoryPadding
-                    const rrY = titleHeight + categoryPadding + i * 16 + sidebarScroll
+                    let catEntry = visibleCats[c]
+                    let rrX = rX + categoryPadding
+                    let rrY = titleHeight + categoryPadding + i * 16 + sidebarScroll
                     if (rrY + 14 > sidebarScissorY && rrY - 2 < sidebarBottomY) {
-                        const isSelected = selectedCatName == catEntry.name
-                        const mouseOver = Utils.isMouseover(mx, my, rrX, rrY, sidebarRowWidth, 14)
+                        let isSelected = selectedCatName == catEntry.name
+                        let mouseOver = Utils.isMouseover(mx, my, rrX, rrY, sidebarRowWidth, 14)
                         let hoverColor = null
                         if (mouseOver) {
                             if (Utils.isLeftMouseButtonClicked()) {
@@ -785,7 +810,7 @@ export class ZConfigSettings {
                         if (hoverColor) {
                             ZRenderLib.drawRoundedRect(drawContext, rX, rrY - 2, sidebarRowWidth, 14, 4, hoverColor)
                         }
-                        const textColor = isSelected ? cText : cSecondaryText
+                        let textColor = isSelected ? cText : cSecondaryText
                         ZRenderLib.drawGUIString(drawContext, catEntry.label, rrX, rrY + 1, textColor, 1, false, textShadow, 512)
                     }
                     i++
@@ -793,7 +818,7 @@ export class ZConfigSettings {
 
                 // Draw group divider line
                 if (currentGroupCount < totalGroupCount) {
-                    const divY = titleHeight + categoryPadding + i * 16 + sidebarScroll + 1
+                    let divY = titleHeight + categoryPadding + i * 16 + sidebarScroll + 1
                     if (divY + 2 > sidebarScissorY && divY < sidebarBottomY) {
                         ZRenderLib.drawRect(drawContext, rX + 2, divY, sidebarRowWidth - 4, 1, cBright)
                         ZRenderLib.drawRect(drawContext, rX + 3, divY + 1, sidebarRowWidth - 4, 1, cDarker)
@@ -859,7 +884,7 @@ export class ZConfigSettings {
                 let stillVisible = false
                 if (selectedSubcategories) {
                     for (let s = 0; s < selectedSubcategories.length && !stillVisible; s++) {
-                        const elems = selectedSubcategories[s].elements
+                        let elems = selectedSubcategories[s].elements
                         for (let e = 0; e < elems.length; e++) {
                             if (!this.IsElementHidden(elems[e])) {
                                 stillVisible = true
@@ -893,10 +918,10 @@ export class ZConfigSettings {
             if (this.selectedCategory[1].description) {
                 const descriptionLines = Utils.splitIntoLines(this.selectedCategory[1].description, boxWidth - 4)
                 for (let dl = 0; dl < descriptionLines.length; dl++) {
-                    const y = titleHeight + paddingY + 14 + 4 + i * 12 + contentScroll
+                    let y = titleHeight + paddingY + 14 + 4 + i * 12 + contentScroll
                     if (y + 12 > scissorY && y < scissorY + scissorHeight) {
-                        const line = descriptionLines[dl].trim()
-                        const x = (iconWidth + categoryWidth) + paddingX + (boxWidth - ZRenderLib.getStringWidth(line)) / 2
+                        let line = descriptionLines[dl].trim()
+                        let x = (iconWidth + categoryWidth) + paddingX + (boxWidth - ZRenderLib.getStringWidth(line)) / 2
                         ZRenderLib.drawGUIString(drawContext, line, x, y, cSecondaryText, 1, false, textShadow, 512)
                     }
                     i++
@@ -919,10 +944,10 @@ export class ZConfigSettings {
             const outlineOptions = Variables.globalConfig.outlineOptions
             const scissorBottom = scissorY + scissorHeight
             for (let s = 0; s < subList.length; s++) {
-                const subEntry = subList[s]
-                const subcategoryName = subEntry.trimmedName
-                const subCategoryData = subEntry.data
-                const subElements = subEntry.elements
+                let subEntry = subList[s]
+                let subcategoryName = subEntry.trimmedName
+                let subCategoryData = subEntry.data
+                let subElements = subEntry.elements
                 rY = titleHeight + paddingY + i * 12 + contentScroll
 
                 // if all settings in subcategory are hidden, skip
@@ -938,8 +963,8 @@ export class ZConfigSettings {
                 // Draw subcategory title
                 if (subcategoryName !== "default" && !this.selectedSettings) {
                     if (rY + 12 > scissorY && rY - 2 < scissorBottom) {
-                        const stringWidth = subEntry.trimmedNameWidth
-                        const rrX = rX + boxWidth / 2 - stringWidth / 2
+                        let stringWidth = subEntry.trimmedNameWidth
+                        let rrX = rX + boxWidth / 2 - stringWidth / 2
                         ZRenderLib.drawRect(drawContext, rX, rY + 2, boxWidth, 1, cBright)
                         ZRenderLib.drawRect(drawContext, rrX - 2, rY + 2, stringWidth + 4, 1, cDarker)
                         ZRenderLib.drawGUIString(drawContext, "§o" + subcategoryName, Math.max(rX, rrX), rY - 1, cSecondaryText, 1, false, textShadow, 512)
@@ -949,12 +974,12 @@ export class ZConfigSettings {
 
                 // Draw subcategory description
                 if (subcategoryName !== "default" && subCategoryData.description && !this.selectedSettings) {
-                    const descriptionLines = Utils.splitIntoLines(subCategoryData.description, boxWidth - 4)
+                    let descriptionLines = Utils.splitIntoLines(subCategoryData.description, boxWidth - 4)
                     for (let dl = 0; dl < descriptionLines.length; dl++) {
-                        const y = titleHeight + paddingY + i * 12 + contentScroll
+                        let y = titleHeight + paddingY + i * 12 + contentScroll
                         if (y + 12 > scissorY && y < scissorBottom) {
-                            const line = descriptionLines[dl].trim()
-                            const x = rX + boxWidth / 2 - ZRenderLib.getStringWidth(line) / 2
+                            let line = descriptionLines[dl].trim()
+                            let x = rX + boxWidth / 2 - ZRenderLib.getStringWidth(line) / 2
                             ZRenderLib.drawGUIString(drawContext, line, x, y, cSecondaryText, 1, false, textShadow, 512)
                         }
                         i++
@@ -967,12 +992,12 @@ export class ZConfigSettings {
                 // Draw settings
                 if (this.selectedSettings) continue
                 for (let e = 0; e < subElements.length; e++) {
-                    const option = subElements[e]
+                    let option = subElements[e]
                     if (this.IsElementHidden(option)) continue
 
                     // Update setting height
-                    const y = titleHeight + paddingY + i * 12 + contentScroll
-                    const lines = Utils.splitIntoLines(GetElementDescription(option), descMaxWidth)
+                    let y = titleHeight + paddingY + i * 12 + contentScroll
+                    let lines = Utils.splitIntoLines(GetElementDescription(option), descMaxWidth)
                     let extraLines = 0
                     let k = 0 // offsets other options
                     let lineOffset = 0 // makes the current option box larger
@@ -992,7 +1017,7 @@ export class ZConfigSettings {
                         }
                         extraLines = option.options.length + listSize
                     } else if (option.type == "unorderedList") {
-                        const combinedList = new Set(option.options)
+                        let combinedList = new Set(option.options)
                         for (let vi = 0; vi < option.value.length; vi++) combinedList.add(option.value[vi])
                         unorderedCombinedSize = combinedList.size
                         let listSize = -1
@@ -1024,15 +1049,15 @@ export class ZConfigSettings {
                         }
                     }
 
-                    const totalLines = lines.length + extraLines
-                    const boxHeight = 35 + 12 * totalLines + lineOffset
+                    let totalLines = lines.length + extraLines
+                    let boxHeight = 35 + 12 * totalLines + lineOffset
                     let inViewport = isRectInViewport(rX, y, boxWidth, boxHeight)
                     // Draw setting outline
                     if (outlineOptions && option.type != "markdown" && inViewport) {
                         Utils.drawRoundOutline(drawContext, rX, y, boxWidth, boxHeight, cPrimary, cDarker, 3)
 
                         // Draw option name cutout
-                        const settingNameWidth = ZRenderLib.getStringWidth(GetElementName(option))
+                        let settingNameWidth = ZRenderLib.getStringWidth(GetElementName(option))
                         ZRenderLib.drawRect(drawContext, rX + 6, y - 3, settingNameWidth + 4, 10, cDarker)
                     }
 
@@ -1055,7 +1080,7 @@ export class ZConfigSettings {
 
                             // Draw setting description
                             for (let li = 0; li < lines.length; li++) {
-                                const line = lines[li]
+                                let line = lines[li]
                                 if (line) {
                                     ZRenderLib.drawGUIString(drawContext, line.trim(), rX + 8, titleHeight + paddingY + i * 12 + contentScroll + 4, cSecondaryText, 1, false, textShadow, 512)
                                 }
@@ -1072,16 +1097,16 @@ export class ZConfigSettings {
                     // Draw reset button
                     if (option.canReset && inViewport) {
                         let resetColor = null
-                        const resetBoxWidth = 48
-                        const resetBoxHeight = 20
-                        const resetBoxX = rX + boxWidth - resetBoxWidth - 1 - 4
-                        const resetBoxY = y + boxHeight - resetBoxHeight - 0.5 - 4
+                        let resetBoxWidth = 48
+                        let resetBoxHeight = 20
+                        let resetBoxX = rX + boxWidth - resetBoxWidth - 1 - 4
+                        let resetBoxY = y + boxHeight - resetBoxHeight - 0.5 - 4
 
                         if (Utils.isMouseover(mx, my, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight)) {
                             mouseOver = false
                             resetColor = cLight
-                            const tooltipText = "Reset"
-                            const textWidth = ZRenderLib.getStringWidth(tooltipText)
+                            let tooltipText = "Reset"
+                            let textWidth = ZRenderLib.getStringWidth(tooltipText)
                             tooltip = {
                                 line: tooltipText,
                                 x: resetBoxX + textWidth / 8,
@@ -1098,14 +1123,14 @@ export class ZConfigSettings {
                         ZRenderLib.drawRoundedRect(drawContext, resetBoxX - insetSpacing, resetBoxY - insetSpacing, resetBoxWidth + doubleInsetSpacing, resetBoxHeight + doubleInsetSpacing, 4, cPrimary)
                         ZRenderLib.drawRoundedRect(drawContext, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight, 3, resetColor)
 
-                        const resetText = ZRenderLib.getStringWidth("Reset")
+                        let resetText = ZRenderLib.getStringWidth("Reset")
                         ZRenderLib.drawGUIString(drawContext, "Reset", resetBoxX + (resetBoxWidth - resetText) / 2, resetBoxY + (resetBoxHeight - 8) / 2, cText, 1, false, textShadow, 512)
                     }
 
                     let rrY = titleHeight + paddingY + i * 12 + contentScroll
                     if (option.canReset && !option.changed && inViewport) {
                         if (option.type != "slider" && option.type != "color" && option.type != "list") {
-                            const val = option.value
+                            let val = option.value
                             option.old = (val !== null && typeof val === "object") ? JSON.parse(JSON.stringify(val)) : val
                         }
                     }
@@ -1201,11 +1226,11 @@ export class ZConfigSettings {
                             break
                         case "hud":
                             if (inViewport) {
-                                Elements.drawHud(drawContext, mx, my, rX - 1, rrY - 4, boxWidth, option, mouseOver, currentOpenedGUI)
+                                Elements.drawHud(drawContext, mx, my, rX - 1, rrY - 4, boxWidth, option, mouseOver, this)
                             }
                             break
                         case "markdown":
-                            const markdownData = Utils.drawMarkdown(mx, my, rX + 6, rrY - 33, boxWidth, option)
+                            let markdownData = Utils.drawMarkdown(mx, my, rX + 6, rrY - 33, boxWidth, option)
                             inViewport = isRectInViewport(rX, rrY - 26, boxWidth, 7 + markdownData.height)
                             if (inViewport) {
                                 Utils.drawRoundOutline(drawContext, rX, rrY - 26, boxWidth, 7 + markdownData.height, colors.primary, colors.darker, 3)
@@ -1640,23 +1665,9 @@ export class ZConfigSettings {
         return this
     }
     addHud(data) {
+        if (!data.hud) throw new Error(`Option ${data.varname ?? data.name} has no hud.`)
         data.type = "hud"
-        if (!data.hudData) {
-            data.hudData = {}
-        }
-
-        data.hudData.hudTitle = (!isNullOrUndefined(data.hudData.hudTitle) ? data.hudData.hudTitle : (isNullOrUndefined(data.name) ? "Untitled Hud" : data.name))
-        data.hudData.baseX = isNullOrUndefined(data.hudData.baseX) ? 0 : data.hudData.baseX
-        data.hudData.baseY = isNullOrUndefined(data.hudData.baseY) ? 0 : data.hudData.baseY
-        data.hudData.baseWidth = isNullOrUndefined(data.hudData.baseWidth) ? 100 : data.hudData.baseWidth
-        data.hudData.baseHeight = isNullOrUndefined(data.hudData.baseHeight) ? 50 : data.hudData.baseHeight
-        data.hudData.scaleX = isNullOrUndefined(data.hudData.scaleX) ? 1 : data.hudData.scaleX
-        data.hudData.scaleY = isNullOrUndefined(data.hudData.scaleY) ? 1 : data.hudData.scaleY
-        data.hudData.onDraw = data.hudData.onDraw/* || function(drawContext, title, x, y, width, height, scaleX, scaleY, isHovered, isSelected) {
-            ZRenderLib.drawRectRGBA(drawContext, x, y, width, height, ...Variables.globalColors.primary.slice(0, 3), isHovered ? 150 : 100)
-            ZRenderLib.drawGUIStringRGBA(drawContext, title, x, y, ...Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512, 1)
-        }*/
-        data.placeholder = JSON.parse(JSON.stringify(data.hudData))
+        data.placeholder = Hud.createDefaultState(data.hud)
         this._addOption(data)
         return this
     }
@@ -1717,6 +1728,7 @@ export class ZConfigSettings {
         onValueChanged = null,
         hideIf = null,
         setupCallback = null,
+        hud = null,
     }) {
         if (type == "colour") type = "color"
         if (!category) category = "default"
@@ -1782,20 +1794,10 @@ export class ZConfigSettings {
         }
         this.data.allOptions[varname] = this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname]
 
-        if (type == "hud") {
-            const opt = this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname]
-            this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname].value = Hud.createHud(
-                isNullOrUndefined(opt.placeholder.hudTitle) ? opt.name : opt.placeholder.hudTitle,
-                isNullOrUndefined(opt.value?.x) ? opt.placeholder.baseX : opt.value?.x,
-                isNullOrUndefined(opt.value?.y) ? opt.placeholder.baseY : opt.value?.y,
-                isNullOrUndefined(opt.value?.width) ? opt.placeholder.baseWidth : opt.value?.width,
-                isNullOrUndefined(opt.value?.height) ? opt.placeholder.baseHeight : opt.value?.height,
-                isNullOrUndefined(opt.value?.scaleX) ? opt.placeholder.scaleX : opt.value?.scaleX,
-                isNullOrUndefined(opt.value?.scaleY) ? opt.placeholder.scaleY : opt.value?.scaleY,
-                opt.placeholder.onDraw,
-            )
-        }
         this.data.persistent[varname] = this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname]
+        if (type == "hud") {
+            Hud.registerHud(this.data.persistent[varname], this, hud)
+        }
 
         if (onValueChanged) {
             this.registerListener(varname, onValueChanged)

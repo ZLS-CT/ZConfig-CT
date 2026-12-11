@@ -671,10 +671,10 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
             option.addMenuOpen = false
         }
         for (let arr of addOptions) {
-            const optionBoxX = x + 1
-            const optionBoxY = y + i * 12 + 13
-            const optionBoxWidth = width - 2
-            const optionBoxHeight = 11
+            let optionBoxX = x + 1
+            let optionBoxY = y + i * 12 + 13
+            let optionBoxWidth = width - 2
+            let optionBoxHeight = 11
 
             // Border lines
             ZRenderLib.drawRect(drawContext, optionBoxX, optionBoxY, optionBoxWidth, optionBoxHeight + 2, Variables.globalColors.tertiary)
@@ -871,25 +871,28 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
     ZRenderLib.drawRoundedRect(drawContext, textBoxX, textBoxY, textBoxWidth, textBoxHeight, 3, Variables.globalColors.dark)
     Variables.inputs[option.varname].draw(drawContext, textBoxX + 2, textBoxY + 1, boxWidth, 12)
 }
-export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, lastOpenedGUI) => {
-    const buttonWidth = Math.min(64, width)
+export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, config) => {
+    const hud = Hud.getHudForOption(option)
+    if (!hud) return
+    const colors = Variables.globalColors
+    const textShadow = Variables.globalConfig.globalTextShadow
+    const label = "Edit Position"
+    const labelWidth = ZRenderLib.getStringWidth(label)
+    const buttonWidth = Math.min(Math.max(64, labelWidth + 12), width)
+    const buttonX = x + 8
+    const buttonY = y - 14
+    const buttonColor = Utils.isMouseover(mx, my, buttonX, buttonY, buttonWidth, 16) ? colors.light : colors.primary
 
-    // Draw button outline
-    ZRenderLib.drawRoundedRect(drawContext, x + 8 - insetSpacing, y - 14 - insetSpacing, buttonWidth + doubleInsetSpacing, 16 + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
+    ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonWidth + doubleInsetSpacing, 16 + doubleInsetSpacing, 4, colors.tertiary)
+    ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonWidth, 16, 3, buttonColor)
+    ZRenderLib.drawGUIString(drawContext, label, buttonX + (buttonWidth - labelWidth) / 2, buttonY + 4, colors.text, 1, false, textShadow, 512)
 
-    // Draw main button
-    const buttonText = "Edit HUD"
-    let buttonColor = null
-    if (Utils.isMouseover(mx, my, x + 8, y - 14, buttonWidth, 16)) {
-        buttonColor = Variables.globalColors.light
-    } else {
-        buttonColor = Variables.globalColors.primary
-    }
-    ZRenderLib.drawRoundedRect(drawContext, x + 8, y - 14, buttonWidth, 16, 4, buttonColor)
-    ZRenderLib.drawGUIString(drawContext, buttonText, x + buttonWidth / 2 - (ZRenderLib.getStringWidth(buttonText) / 2) + 8, y + 4 - 14, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+    const state = hud.state
+    const status = !hud.isFeatureOn() ? "§cDisabled" : state.minimized ? "§eMinimized" : `§7Scale ${state.scale.toFixed(2)}x`
+    ZRenderLib.drawGUIString(drawContext, status, buttonX + buttonWidth + 8, buttonY + 4, colors.secondaryText, 1, false, textShadow, 512)
 
     if (mouseOver && Utils.isLeftMouseButtonClicked()) {
-        Hud.openHudGui(lastOpenedGUI)
+        config.OpenHudEditor(hud)
     }
 }
 
