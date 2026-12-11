@@ -242,7 +242,7 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
     }
     y += 128 + 8
 
-    const hexCode = Utils.rgbArrayToHex(option.value)
+    const hexCode = Utils.GetColorPickerHexCode(option)
     let width = ZRenderLib.getStringWidth(hexCode) + 8
     if (!Variables.inputs[option.varname]) {
         Variables.inputs[option.varname] = new Utils.TextInput("Enter Hex...", false, false, false)
@@ -250,16 +250,21 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
         let toChange = option
         Variables.inputs[option.varname].onGuiKey((text) => {
             const textU = text.replace("#", "")
-            text = "#" + ChatLib.removeFormatting(textU).toUpperCase().replace(/[^0-9A-F]/g, "").slice(0, option.extra.allowAlpha ? 8 : 6)
+            const hexDigits = ChatLib.removeFormatting(textU).toUpperCase().replace(/[^0-9A-F]/g, "").slice(0, option.extra.allowAlpha ? 8 : 6)
+            text = "#" + hexDigits
             Variables.inputs[option.varname].text = text
 
             let rgb = Utils.hexToRgbArray(text)
             if (rgb) {
+                let alpha = 255
+                if (option.extra.allowAlpha) {
+                    alpha = hexDigits.length == 8 ? rgb[3] : (toChange.value[3] ?? 255)
+                }
                 toChange.value = [
                     rgb[0],
                     rgb[1],
                     rgb[2],
-                    option.extra.allowAlpha ? (rgb.length > 3 ? rgb[3] : 255) : 255,
+                    alpha,
                 ]
             }
         })

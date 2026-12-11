@@ -31,7 +31,7 @@ export const isLeftMouseButtonClicked = (stopClick = false, reset = false) => {
 
 export const UpdateColorPickerHexCodeText = (option) => {
     if (!option.value) return
-    const hexCode = rgbArrayToHex(option.value)
+    const hexCode = GetColorPickerHexCode(option)
     UpdateInputFieldText(option, hexCode)
     Variables.inputs[option.varname].setRGBA(option.value)
 }
@@ -49,7 +49,11 @@ export const rgbToHex = (r, g, b, a = -1) => {
     return ('#' + list.map(c => c.toString(16).padStart(2, '0')).join('').toUpperCase())
 }
 export const rgbArrayToHex = (arr) => {
-    return rgbToHex(Math.floor(arr[0]), Math.floor(arr[1]), Math.floor(arr[2]), Math.floor(arr[3]) || -1)
+    const alpha = arr.length > 3 && arr[3] != null ? Math.floor(arr[3]) : -1
+    return rgbToHex(Math.floor(arr[0]), Math.floor(arr[1]), Math.floor(arr[2]), alpha)
+}
+export const GetColorPickerHexCode = (option) => {
+    return rgbArrayToHex(option.extra?.allowAlpha ? option.value : option.value.slice(0, 3))
 }
 export const hexToRgbArray = (hex) => {
     hex = hex.replaceAll("#", "")
