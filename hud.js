@@ -31,6 +31,51 @@ const textWidthCache = new Map()
 let isEditorOpen = () => false
 let chatTargets = []
 
+const hiddenScreenRules = [
+    { modId: "skyblocker", classIncludes: "profileviewer" },
+    { modId: "skyblockpv" },
+    { modId: "betterpv" },
+    { modId: "zpv" },
+]
+const hiddenScreenCache = new Map()
+
+export const addHiddenScreenRule = (rule) => {
+    if (!rule || (!rule.modId && !rule.classIncludes)) return
+    hiddenScreenRules.push(rule)
+    hiddenScreenCache.clear()
+}
+
+const classBelongsToMod = (className, modId) => {
+    const container = FabricLoader.getInstance().getModContainer(modId)
+    if (!container.isPresent()) return false
+    const resourcePath = className.replace(/\./g, "/") + ".class"
+    return container.get().findPath(resourcePath).isPresent()
+}
+
+const matchesHiddenScreenRule = (className, rule) => {
+    if (rule.classIncludes && !className.toLowerCase().includes(rule.classIncludes.toLowerCase())) return false
+    if (rule.modId && !classBelongsToMod(className, rule.modId)) return false
+    return true
+}
+
+export const isHiddenScreenOpen = () => {
+    const screen = Client.currentGui.get()
+    if (!screen) return false
+    const className = `${screen.getClass().getName()}`
+    if (hiddenScreenCache.has(className)) return hiddenScreenCache.get(className)
+    let hidden = false
+    try {
+        hiddenScreenRules.forEach(rule => {
+            if (matchesHiddenScreenRule(className, rule)) {
+                hidden = true
+            }
+        })
+    } catch (e) {
+        hidden = false
+    }
+    hiddenScreenCache.set(className, hidden)
+    return hidden
+}
 export const setEditorOpenCheck = (check) => {
     isEditorOpen = check
 }
@@ -391,7 +436,6 @@ export const getHudById = (id) => hudsById.get(id) ?? null
 
 register("RenderHudOverlay", (drawContext) => {
     chatTargets = []
-    if (huds.length == 0 || isEditorOpen() || !World.isLoaded()) return
     const screenSize = ZRenderLib.getScreenSize()
     const guiScale = ZRenderLib.getGUIScale()
     const inChat = Client.isInChat()
