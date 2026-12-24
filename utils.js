@@ -46,7 +46,11 @@ export const rgbToHex = (r, g, b, a = -1) => {
     if (a != -1) {
         list.push(a)
     }
-    return ('#' + list.map(c => c.toString(16).padStart(2, '0')).join('').toUpperCase())
+    let hexCode = "#"
+    list.forEach(value => {
+        hexCode += value.toString(16).padStart(2, "0").toUpperCase()
+    })
+    return hexCode
 }
 export const rgbArrayToHex = (arr) => {
     const alpha = arr.length > 3 && arr[3] != null ? Math.floor(arr[3]) : -1
@@ -132,7 +136,7 @@ export const drawMarkdown = (mx, my, x, y, width, option) => {
                         break
                 }
             })
-        }
+        },
     }
 }
 
@@ -145,7 +149,7 @@ function parseMarkdown(content, width) {
     const lines = splitIntoLines(content, width)
     const { getStringWidth, YELLOW, WHITE } = ZRenderLib
 
-    for (let line of lines) {
+    lines.forEach(line => {
         currentY += 12
 
         let trimmedLine = line.trim()
@@ -160,7 +164,7 @@ function parseMarkdown(content, width) {
                     x: currentX + 4,
                     y: currentY,
                     width: getStringWidth(codeText),
-                    color: YELLOW
+                    color: YELLOW,
                 })
             }
 
@@ -181,7 +185,7 @@ function parseMarkdown(content, width) {
                     innerY: fy - padding,
                     innerW: maxWidth + 8,
                     innerH: totalHeight + 4,
-                    lines: codeBlockLines.slice()
+                    lines: codeBlockLines.slice(),
                 })
 
                 currentY += 4
@@ -189,7 +193,7 @@ function parseMarkdown(content, width) {
             }
 
             insideCodeBlock = !insideCodeBlock
-            continue
+            return
         }
 
         if (insideCodeBlock) {
@@ -198,9 +202,9 @@ function parseMarkdown(content, width) {
                 x: currentX + 4,
                 y: currentY,
                 width: getStringWidth(line),
-                color: WHITE
+                color: WHITE,
             })
-            continue
+            return
         }
 
         let centeredMatch = line.match(/^(?:->(.+)<-|:(.+):)$/)
@@ -215,9 +219,9 @@ function parseMarkdown(content, width) {
                 type: 'divider',
                 x: currentX,
                 y: currentY + 7,
-                w: width - 12
+                w: width - 12,
             })
-            continue
+            return
         }
 
         // Headings
@@ -232,10 +236,10 @@ function parseMarkdown(content, width) {
                     text: headingText,
                     x: headingX,
                     y: currentY,
-                    scale: level + 1
+                    scale: level + 1,
                 })
                 currentY += 8 * level
-                continue
+                return
             }
         }
 
@@ -254,9 +258,9 @@ function parseMarkdown(content, width) {
                     prefix: prefix,
                     x: bqX,
                     textX: bqX + depth * 10,
-                    y: currentY
+                    y: currentY,
                 })
-                continue
+                return
             }
         }
 
@@ -272,9 +276,9 @@ function parseMarkdown(content, width) {
                     type: 'list',
                     text: listText,
                     x: listX,
-                    y: currentY
+                    y: currentY,
                 })
-                continue
+                return
             }
         }
 
@@ -285,9 +289,9 @@ function parseMarkdown(content, width) {
                 type: 'centered',
                 text: processLine,
                 x: currentX + (width - textWidth) / 2,
-                y: currentY
+                y: currentY,
             })
-            continue
+            return
         }
 
         // Regular text
@@ -295,13 +299,13 @@ function parseMarkdown(content, width) {
             type: 'text',
             text: line,
             x: currentX,
-            y: currentY
+            y: currentY,
         })
-    }
+    })
 
     return {
         height: currentY,
-        elements
+        elements,
     }
 }
 
@@ -320,7 +324,7 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
     // Inline code
     const codeRegex = /`(.+?)`/g
     let match
-    while ((match = codeRegex.exec(paragraph)) !== null) {
+    while ((match = codeRegex.exec(paragraph)) != null) {
         let codeText = match[1]
         let codeX = x + getStringWidth(paragraph.slice(0, match.index))
 
@@ -333,7 +337,7 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
     const linkRegex = /\[([^\[\]]+)\]\(([^)]+)\)/g
     let linkMatch
 
-    while ((linkMatch = linkRegex.exec(paragraph)) !== null) {
+    while ((linkMatch = linkRegex.exec(paragraph)) != null) {
         let linkText = linkMatch[1]
         let linkUrl = linkMatch[2]
         let linkX = x + getStringWidth(paragraph.slice(0, linkMatch.index))
@@ -351,6 +355,15 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
     return paragraph
 }
 
+export const RemoveOptionByVarName = (optionList, varName) => {
+    for (let i = 0; i < optionList.length; i++) {
+        if (optionList[i][1] == varName) {
+            optionList.splice(i, 1)
+            return
+        }
+    }
+}
+
 export const ResetColorPickerFromRGB = (option, rgb) => {
     const [r, g, b, a = 255] = rgb.map(v => Math.max(0, Math.min(255, v)))
 
@@ -362,10 +375,14 @@ export const ResetColorPickerFromRGB = (option, rgb) => {
     const delta = max - min
 
     let hue = 0
-    if (delta !== 0) {
-        if (max == R) hue = ((G - B) / delta) % 6
-        else if (max == G) hue = (B - R) / delta + 2
-        else hue = (R - G) / delta + 4
+    if (delta != 0) {
+        if (max == R) {
+            hue = ((G - B) / delta) % 6
+        } else if (max == G) {
+            hue = (B - R) / delta + 2
+        } else {
+            hue = (R - G) / delta + 4
+        }
     }
     hue = (hue + 6) % 6
     const hueSelection = hue / 6
@@ -384,7 +401,7 @@ export const ResetColorPickerFromRGB = (option, rgb) => {
         Math.min(255, Math.max(0, option.extraPersistent.value[0] + (255 - option.extraPersistent.value[0]) * option.extraPersistent.xDif)) * option.extraPersistent.yDif,
         Math.min(255, Math.max(0, option.extraPersistent.value[1] + (255 - option.extraPersistent.value[1]) * option.extraPersistent.xDif)) * option.extraPersistent.yDif,
         Math.min(255, Math.max(0, option.extraPersistent.value[2] + (255 - option.extraPersistent.value[2]) * option.extraPersistent.xDif)) * option.extraPersistent.yDif,
-        a
+        a,
     ]
 
     if (Variables.inputs[option.varname]) {
@@ -407,28 +424,28 @@ export const getColorFromHueBar = (x, totalWidth) => {
     const colors = [
         [
             [1, 0, 0],
-            [1, 1, 0]
+            [1, 1, 0],
         ], // Red → Yellow
         [
             [1, 1, 0],
-            [0, 1, 0]
+            [0, 1, 0],
         ], // Yellow → Green
         [
             [0, 1, 0],
-            [0, 1, 1]
+            [0, 1, 1],
         ], // Green → Cyan
         [
             [0, 1, 1],
-            [0, 0, 1]
+            [0, 0, 1],
         ], // Cyan → Blue
         [
             [0, 0, 1],
-            [1, 0, 1]
+            [1, 0, 1],
         ], // Blue → Magenta
         [
             [1, 0, 1],
-            [1, 0, 0]
-        ] // Magenta → Red
+            [1, 0, 0],
+        ], // Magenta → Red
     ]
     const startColor = colors[segmentIndex][0]
     const endColor = colors[segmentIndex][1]
@@ -481,7 +498,7 @@ export const splitIntoLines = (string, desiredLength) => {
     const str = string.toString()
     const key = str + "\0" + Math.floor(desiredLength)
     const cached = splitIntoLinesCache.get(key)
-    if (cached !== undefined) return cached
+    if (cached != undefined) return cached
 
     const paragraphs = str.split(/\r?\n/)
     const lines = []
@@ -495,7 +512,7 @@ export const splitIntoLines = (string, desiredLength) => {
         let currentLine = ""
         for (let w = 0; w < words.length; w++) {
             let word = words[w]
-            if (currentLine.length === 0) {
+            if (currentLine.length == 0) {
                 currentLine = word
             } else {
                 let candidate = currentLine + " " + word
@@ -551,7 +568,7 @@ const letters = [
     '`', '~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '-', '=', '+', '[', ']', '{', '}', '\\', '|', ';', ':', "'", '"', ',', '.', '<', '>', '/', '?', '_', ' ',
 ]
 const numbers = [
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.'
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.',
 ]
 export class TextInput {
     _onGuiKey = []
@@ -568,7 +585,7 @@ export class TextInput {
     selectedTextColor = [255, 255, 85, 255]
     cursorColors = [
         [220, 220, 220, 255],
-        [180, 180, 180, 255]
+        [180, 180, 180, 255],
     ]
     maxCursorTicks = 100
     constructor(placeholderText, useGlobalTextColor, number, password) {
@@ -591,7 +608,7 @@ export class TextInput {
                             this.text = this.text.slice(0, this.text.length - this.pointerIndex - 1) + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
                         }
                         if (ZKeys.isCtrlDown()) {
-                            for (let i = this.text.length - 1; i > -1 && this.text[i] !== " "; i--) {
+                            for (let i = this.text.length - 1; i > -1 && this.text[i] != " "; i--) {
                                 this.text = this.text.slice(0, i)
                             }
                         }
@@ -629,7 +646,7 @@ export class TextInput {
                     default:
                         break
                 }
-                const cleanChar = ChatLib.removeFormatting(char == null ? "" : String(char))
+                const cleanChar = ChatLib.removeFormatting(`${char ?? ""}`)
                 if (!number && !letters.includes(cleanChar.toLowerCase())) return
                 if (number && !numbers.includes(cleanChar)) return
                 this.text = this.text.slice(0, this.text.length - this.pointerIndex) + ZKeys.getModifiedCharacter(char) + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
@@ -638,7 +655,7 @@ export class TextInput {
             register("guiClosed", () => {
                 if (!this.isActive) return
                 this.callOnExit()
-            })
+            }),
         ]
     }
     draw(drawContext, x, y, w, h, reservedRightWidth = 6) {
@@ -855,7 +872,7 @@ export class KeybindInput {
                 } else {
                     this.keyPressed = false
                 }
-            })
+            }),
         ]
     }
     updateText() {

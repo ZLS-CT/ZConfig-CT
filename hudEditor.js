@@ -63,7 +63,7 @@ Hud.setEditorOpenCheck(() => gui.isOpen())
 
 const findEntry = (hud) => {
     for (let i = 0; i < editor.entries.length; i++) {
-        if (editor.entries[i].hud === hud) return editor.entries[i]
+        if (editor.entries[i].hud == hud) return editor.entries[i]
     }
     return null
 }
@@ -80,7 +80,9 @@ const saveTouched = () => {
 const commit = (changes) => {
     if (changes.length == 0) return
     editor.undo.push(changes)
-    if (editor.undo.length > UNDO_LIMIT) editor.undo.shift()
+    if (editor.undo.length > UNDO_LIMIT) {
+        editor.undo.shift()
+    }
     editor.redo = []
     editor.lastEdit = null
     changes.forEach(change => touch(change.hud))
@@ -90,7 +92,7 @@ const commitMerged = (hud, kind, before) => {
     if (Hud.statesEqual(before, hud.state)) return
     const now = Date.now()
     const last = editor.lastEdit
-    if (last && last.hud === hud && last.kind == kind && now - last.time < MERGE_WINDOW_MS && editor.undo[editor.undo.length - 1] === last.changes) {
+    if (last && last.hud == hud && last.kind == kind && now - last.time < MERGE_WINDOW_MS && editor.undo[editor.undo.length - 1] == last.changes) {
         last.changes[0].after = Hud.copyState(hud.state)
         last.time = now
         touch(hud)
@@ -118,7 +120,9 @@ const redo = () => applyHistory(editor.redo, editor.undo, "after")
 const editState = (hud, mutate) => {
     const before = Hud.copyState(hud.state)
     mutate(hud.state)
-    if (!Hud.statesEqual(before, hud.state)) commit([{ hud, before, after: Hud.copyState(hud.state) }])
+    if (!Hud.statesEqual(before, hud.state)) {
+        commit([{ hud, before, after: Hud.copyState(hud.state) }])
+    }
 }
 
 const resetPosition = (hud) => editState(hud, state => {
@@ -141,7 +145,7 @@ const commitScaleInput = () => {
     if (!input) return
     editor.scaleInput = null
     const value = parseFloat(input.text)
-    if (!isFinite(value) || value <= 0) return
+    if (!(value > 0)) return
     editState(input.hud, state => { state.scale = Hud.clampScale(value) })
 }
 
@@ -160,10 +164,18 @@ const typeScaleInput = (keyCode) => {
         return
     }
     let character = null
-    if (keyCode >= 48 && keyCode <= 57) character = String(keyCode - 48)
-    if (keyCode >= 320 && keyCode <= 329) character = String(keyCode - 320)
-    if ((keyCode == SCALE_INPUT_KEYS.PERIOD || keyCode == SCALE_INPUT_KEYS.NUMPAD_DECIMAL) && !input.text.includes(".")) character = "."
-    if (character && input.text.length < SCALE_INPUT_MAX_LENGTH) input.text += character
+    if (keyCode >= 48 && keyCode <= 57) {
+        character = `${keyCode - 48}`
+    }
+    if (keyCode >= 320 && keyCode <= 329) {
+        character = `${keyCode - 320}`
+    }
+    if ((keyCode == SCALE_INPUT_KEYS.PERIOD || keyCode == SCALE_INPUT_KEYS.NUMPAD_DECIMAL) && !input.text.includes(".")) {
+        character = "."
+    }
+    if (character && input.text.length < SCALE_INPUT_MAX_LENGTH) {
+        input.text += character
+    }
 }
 
 const resetHuds = (huds) => {
@@ -171,7 +183,9 @@ const resetHuds = (huds) => {
     huds.forEach(hud => {
         const before = Hud.copyState(hud.state)
         hud.state = hud.defaults
-        if (!Hud.statesEqual(before, hud.state)) changes.push({ hud, before, after: Hud.copyState(hud.state) })
+        if (!Hud.statesEqual(before, hud.state)) {
+            changes.push({ hud, before, after: Hud.copyState(hud.state) })
+        }
     })
     commit(changes)
 }
@@ -182,7 +196,7 @@ const getScoreboardRect = (screenWidth, screenHeight) => {
     const objective = Scoreboard.getSidebar()
     if (!objective) return null
     const lines = Scoreboard.getLines(true)
-    const count = Math.min(15, typeof lines.size == "function" ? lines.size() : lines.length)
+    const count = Math.min(15, lines.size())
     if (count == 0) return null
     let objectiveFormat = null
     try {
@@ -191,7 +205,7 @@ const getScoreboardRect = (screenWidth, screenHeight) => {
     const separatorWidth = Hud.textWidth(": ")
     let maxWidth = ZRenderLib.getStringWidth(Scoreboard.getTitle().getFormattedText())
     for (let i = 0; i < count; i++) {
-        let score = typeof lines.get == "function" ? lines.get(i) : lines[i]
+        let score = lines.get(i)
         let nameWidth = ZRenderLib.getStringWidth(score.getName().getFormattedText())
         let format = score.getNumberFormat() ?? objectiveFormat
         let scoreWidth = 0
@@ -215,7 +229,9 @@ const getLandmarks = () => {
     const height = editor.screenHeight
     try {
         const scoreboard = getScoreboardRect(width, height)
-        if (scoreboard) landmarks.push(scoreboard)
+        if (scoreboard) {
+            landmarks.push(scoreboard)
+        }
     } catch (e) { }
     landmarks.push({ x: Math.floor(width / 2) - 91, y: height - 22, width: 182, height: 22 })
     return landmarks
@@ -224,7 +240,7 @@ const getLandmarks = () => {
 const buildTargets = (excludedHud) => {
     const rects = []
     editor.entries.forEach(entry => {
-        if (entry.hud === excludedHud || entry.hud.isAttachedTo(excludedHud)) return
+        if (entry.hud == excludedHud || entry.hud.isAttachedTo(excludedHud)) return
         rects.push(entry.rect)
     })
     return Snap.buildTargets(editor.screenWidth, editor.screenHeight, rects, getLandmarks())
@@ -244,7 +260,9 @@ const detachInPlace = (hud) => {
 const detach = (hud) => {
     const before = Hud.copyState(hud.state)
     detachInPlace(hud)
-    if (!Hud.statesEqual(before, hud.state)) commit([{ hud, before, after: Hud.copyState(hud.state) }])
+    if (!Hud.statesEqual(before, hud.state)) {
+        commit([{ hud, before, after: Hud.copyState(hud.state) }])
+    }
 }
 
 const nearestAlignment = (start, size, targetStart, targetSize) => {
@@ -255,7 +273,9 @@ const nearestAlignment = (start, size, targetStart, targetSize) => {
     ]
     let best = 0
     for (let i = 1; i < distances.length; i++) {
-        if (distances[i] < distances[best]) best = i
+        if (distances[i] < distances[best]) {
+            best = i
+        }
     }
     return best / 2
 }
@@ -277,7 +297,9 @@ const dockBetween = (rect, target, tolerance) => {
     let best = null
     candidates.forEach(candidate => {
         if (candidate.gap < -tolerance || candidate.gap > Snap.GAP + tolerance) return
-        if (!best || Math.abs(candidate.gap) < Math.abs(best.gap)) best = candidate
+        if (!best || Math.abs(candidate.gap) < Math.abs(best.gap)) {
+            best = candidate
+        }
     })
     return best
 }
@@ -300,7 +322,7 @@ const findDock = (hud, rect) => {
     let best = null
     for (let i = 0; i < editor.entries.length; i++) {
         let target = editor.entries[i].hud
-        if (target === hud || target.isAttachedTo(hud)) continue
+        if (target == hud || target.isAttachedTo(hud)) continue
         let dock = dockBetween(rect, target.rect, tolerance)
         if (dock && (!best || Math.abs(dock.gap) < Math.abs(best.gap))) {
             dock.hud = target
@@ -322,7 +344,9 @@ const buildEntries = () => {
     }
     editor.entries = entries
     relayout()
-    if (editor.selected && !findEntry(editor.selected)) editor.selected = null
+    if (editor.selected && !findEntry(editor.selected)) {
+        editor.selected = null
+    }
 }
 
 const startMove = (entry, mouseX, mouseY) => {
@@ -421,7 +445,9 @@ const updateDrag = (mouseX, mouseY) => {
             relayout()
         }
     }
-    if (snapping && drag.type != "slider") editor.guides = Snap.findGuides(entry.rect, drag.targets, 0.5 / guiScale + 0.01)
+    if (snapping && drag.type != "slider") {
+        editor.guides = Snap.findGuides(entry.rect, drag.targets, 0.5 / guiScale + 0.01)
+    }
 }
 
 const finishDrag = (keep) => {
@@ -439,7 +465,9 @@ const finishDrag = (keep) => {
         drag.hud.state.attach = { to: dock.hud.id, parentX: dock.parentX, parentY: dock.parentY, selfX: dock.selfX, selfY: dock.selfY, x: 0, y: 0 }
         drag.hud.place(rect.x, rect.y, rect.width, rect.height, editor.screenWidth, editor.screenHeight, editor.guiScale, false)
     }
-    if (!Hud.statesEqual(drag.before, drag.hud.state)) commit([{ hud: drag.hud, before: drag.before, after: Hud.copyState(drag.hud.state) }])
+    if (!Hud.statesEqual(drag.before, drag.hud.state)) {
+        commit([{ hud: drag.hud, before: drag.before, after: Hud.copyState(drag.hud.state) }])
+    }
 }
 
 const nudge = (hud, dx, dy) => {
@@ -468,14 +496,16 @@ const scaleBy = (hud, direction) => {
 const toggleMinimized = (hud) => editState(hud, state => { state.minimized = !state.minimized })
 const disableDisplay = (hud) => {
     if (!hud.canToggleFeature()) return
-    if (editor.selected === hud) editor.selected = null
+    if (editor.selected == hud) {
+        editor.selected = null
+    }
     hud.setFeatureOn(false)
 }
 
 const cycleSelection = (backwards) => {
     const entries = editor.entries
     if (entries.length == 0) return
-    const index = entries.findIndex(entry => entry.hud === editor.selected)
+    const index = entries.indexOf(findEntry(editor.selected))
     const next = index == -1 ? 0 : (index + (backwards ? entries.length - 1 : 1)) % entries.length
     editor.selected = entries[next].hud
 }
@@ -509,7 +539,13 @@ const drawButton = (drawContext, x, y, label, mouseX, mouseY, onPress, active = 
     return width
 }
 
-const buttonsWidth = (buttons) => buttons.reduce((total, [label]) => total + Hud.textWidth(label) + 8 + 4, 0)
+const buttonsWidth = (buttons) => {
+    let width = 0
+    buttons.forEach(([label]) => {
+        width += Hud.textWidth(label) + 8 + 4
+    })
+    return width
+}
 
 const drawPanelFrame = (drawContext, x, y, width, height) => {
     const colors = Hud.getColors()
@@ -530,12 +566,21 @@ const createGlobalPanel = (mouseX, mouseY) => {
     const title = "HUD Editor"
     const titleWidth = Hud.textWidth(title)
     const buttons = []
-    const disabledCount = menuHuds().filter(hud => !hud.isFeatureOn()).length
+    let disabledCount = 0
+    menuHuds().forEach(hud => {
+        if (!hud.isFeatureOn()) {
+            disabledCount++
+        }
+    })
     buttons.push([disabledCount > 0 ? `Displays (${disabledCount} off)` : "Displays", () => {
         editor.menuOpen = !editor.menuOpen
     }, editor.menuOpen])
     buttons.push(["Reset All", () => {
-        resetHuds(editor.entries.map(entry => entry.hud))
+        const huds = []
+        editor.entries.forEach(entry => {
+            huds.push(entry.hud)
+        })
+        resetHuds(huds)
     }])
     buttons.push(["Done", closeEditor, true])
     const width = 8 + titleWidth + 8 + buttonsWidth(buttons)
@@ -558,14 +603,20 @@ const createToolbarPanel = (entry, mouseX, mouseY) => {
     const fullTitle = hud.getTitle()
     let title = fullTitle
     if (Hud.textWidth(fullTitle) > 100) {
-        while (title.length > 1 && ZRenderLib.getStringWidth(title + "…") > 100) title = title.slice(0, -1)
+        while (title.length > 1 && ZRenderLib.getStringWidth(title + "…") > 100) {
+            title = title.slice(0, -1)
+        }
         title += "…"
     }
     const buttons = [
         [state.minimized ? "Expand" : "Minimize", () => toggleMinimized(hud)],
     ]
-    if (hud.canToggleFeature()) buttons.push(["Disable", () => disableDisplay(hud)])
-    if (hud.getParent()) buttons.push(["Detach", () => detach(hud)])
+    if (hud.canToggleFeature()) {
+        buttons.push(["Disable", () => disableDisplay(hud)])
+    }
+    if (hud.getParent()) {
+        buttons.push(["Detach", () => detach(hud)])
+    }
     buttons.push(["Reset Position", () => resetPosition(hud)])
     buttons.push(["Reset Scale", () => resetScale(hud)])
     const titleWidth = Hud.textWidth(title)
@@ -593,9 +644,11 @@ const createToolbarPanel = (entry, mouseX, mouseY) => {
             ZRenderLib.drawRect(drawContext, defaultX, trackY - 2, 1, 7, colors.secondaryText)
             ZRenderLib.drawRoundedRect(drawContext, knobX - 2.5, y + 3, 5, BAR_HEIGHT - 6, 2, sliderActive ? ZRenderLib.YELLOW : colors.text)
             const boxX = sliderX + SLIDER_WIDTH + 6
-            const editing = editor.scaleInput != null && editor.scaleInput.hud === hud
+            const editing = editor.scaleInput != null && editor.scaleInput.hud == hud
             const box = addControl(boxX, y + 2, scaleWidth, BAR_HEIGHT - 4, () => {
-                if (!editing) startScaleInput(hud)
+                if (!editing) {
+                    startScaleInput(hud)
+                }
             })
             box.scaleBox = true
             const boxHovered = Hud.contains(box, mouseX, mouseY)
@@ -609,7 +662,13 @@ const createToolbarPanel = (entry, mouseX, mouseY) => {
 }
 
 const menuHuds = () => {
-    return Hud.getHuds().filter(hud => hud.isAvailable()).sort((a, b) => a.getTitle().localeCompare(b.getTitle()))
+    const availableHuds = []
+    Hud.getHuds().forEach(hud => {
+        if (!hud.isAvailable()) return
+        availableHuds.push(hud)
+    })
+    availableHuds.sort((a, b) => a.getTitle().localeCompare(b.getTitle()))
+    return availableHuds
 }
 
 const setFeature = (hud, on) => {
@@ -617,21 +676,25 @@ const setFeature = (hud, on) => {
 }
 
 const drawDisplaysMenu = (drawContext, anchor, mouseX, mouseY) => {
-    const rows = menuHuds().map(hud => {
+    const rows = []
+    let titleWidth = 0
+    let statusWidth = 0
+    menuHuds().forEach(hud => {
         const on = hud.isFeatureOn()
-        const state = hud.state
-        return {
+        const title = hud.getTitle()
+        const status = !on ? "Off" : hud.state.minimized ? "Minimized" : ""
+        titleWidth = Math.max(titleWidth, Hud.textWidth(title))
+        statusWidth = Math.max(statusWidth, Hud.textWidth(status))
+        rows.push({
             hud,
             on,
             toggleable: hud.canToggleFeature(),
-            title: hud.getTitle(),
-            status: !on ? "Off" : state.minimized ? "Minimized" : "",
-        }
+            title,
+            status,
+        })
     })
     if (rows.length == 0) return
     const colors = Hud.getColors()
-    const titleWidth = Math.max(...rows.map(row => Hud.textWidth(row.title)))
-    const statusWidth = Math.max(...rows.map(row => Hud.textWidth(row.status)))
     const width = Math.max(anchor.width, 6 + 9 + 5 + titleWidth + 12 + statusWidth + 6)
     const height = rows.length * MENU_ROW_HEIGHT + 6
     const x = Math.floor(Math.min(Math.max(anchor.x + (anchor.width - width) / 2, SCREEN_MARGIN), editor.screenWidth - width - SCREEN_MARGIN))
@@ -648,7 +711,9 @@ const drawDisplaysMenu = (drawContext, anchor, mouseX, mouseY) => {
                 setFeature(row.hud, !row.on)
             })
         }
-        if (hovered) ZRenderLib.drawRoundedRect(drawContext, rowRect.x, rowRect.y, rowRect.width, rowRect.height, 2, colors.dark)
+        if (hovered) {
+            ZRenderLib.drawRoundedRect(drawContext, rowRect.x, rowRect.y, rowRect.width, rowRect.height, 2, colors.dark)
+        }
         const boxX = x + 6
         const boxY = rowY + 1.5
         ZRenderLib.drawRoundedRect(drawContext, boxX, boxY, 9, 9, 2, row.on ? colors.primary : [0, 0, 0, 170])
@@ -684,16 +749,23 @@ const overlapArea = (a, b) => {
 const drawPanels = (drawContext, selectedEntry, mouseX, mouseY) => {
     const gap = 4
     const panels = [createGlobalPanel(mouseX, mouseY), selectedEntry ? createToolbarPanel(selectedEntry, mouseX, mouseY) : createHintPanel()]
-    const height = panels.reduce((total, panel) => total + panel.height, 0) + gap * (panels.length - 1)
+    let height = gap * (panels.length - 1)
+    panels.forEach(panel => {
+        height += panel.height
+    })
     let y = editor.screenHeight - PANEL_BOTTOM_OFFSET - height
     let menuAnchor = null
     panels.forEach(panel => {
         const x = Math.floor((editor.screenWidth - panel.width) / 2)
         panel.draw(drawContext, x, Math.floor(y))
-        if (panel.global) menuAnchor = { x, y: Math.floor(y), width: panel.width, height: panel.height }
+        if (panel.global) {
+            menuAnchor = { x, y: Math.floor(y), width: panel.width, height: panel.height }
+        }
         y += panel.height + gap
     })
-    if (editor.menuOpen && menuAnchor) drawDisplaysMenu(drawContext, menuAnchor, mouseX, mouseY)
+    if (editor.menuOpen && menuAnchor) {
+        drawDisplaysMenu(drawContext, menuAnchor, mouseX, mouseY)
+    }
 }
 
 const drawLinks = (drawContext) => {
@@ -705,7 +777,7 @@ const drawLinks = (drawContext) => {
         drawLink(drawContext, drag.hud.rect, parentRect, drag.dock, ZRenderLib.YELLOW)
     }
     editor.entries.forEach(entry => {
-        if (drag && drag.hud === entry.hud) return
+        if (drag && drag.hud == entry.hud) return
         const parent = entry.hud.getParent()
         if (!parent || !findEntry(parent)) return
         drawLink(drawContext, entry.rect, parent.rect, entry.hud.state.attach, colors.primary)
@@ -728,12 +800,12 @@ const drawEntry = (drawContext, entry) => {
     const colors = Hud.getColors()
     const rect = entry.rect
     if (rect.minimized) {
-        Hud.drawMinimized(drawContext, entry.hud, rect, entry.hud === editor.hovered, false)
+        Hud.drawMinimized(drawContext, entry.hud, rect, entry.hud == editor.hovered, false)
     } else {
         Hud.drawContent(drawContext, entry.content, rect)
     }
-    const selected = entry.hud === editor.selected
-    const hovered = entry.hud === editor.hovered
+    const selected = entry.hud == editor.selected
+    const hovered = entry.hud == editor.hovered
     const outline = selected ? colors.primary : hovered ? [255, 255, 255, 170] : [255, 255, 255, 60]
     Hud.drawOutline(drawContext, rect.x, rect.y, rect.width, rect.height, outline)
 }
@@ -753,7 +825,9 @@ const placeLabel = (hud, rect, width) => {
         let box = { x, y: y - 1, width, height: LABEL_HEIGHT }
         let score = 0
         editor.entries.forEach(entry => {
-            if (entry.hud !== hud) score += overlapArea(box, entry.rect)
+            if (entry.hud != hud) {
+                score += overlapArea(box, entry.rect)
+            }
         })
         if (score == 0) return { x, y }
         if (score < bestScore) {
@@ -814,7 +888,7 @@ const drawEntryControls = (drawContext, entry, mouseX, mouseY) => {
         Hud.drawIconButton(drawContext, minimizeButton, "minimize", Hud.contains(minimizeButton, mouseX, mouseY))
     }
 
-    if (hud !== editor.selected || rect.minimized) return
+    if (hud != editor.selected || rect.minimized) return
     const handle = { x: rect.x + rect.width - HANDLE_SIZE + 1, y: rect.y + rect.height - HANDLE_SIZE + 1, width: HANDLE_SIZE, height: HANDLE_SIZE }
     addControl(handle.x - 2, handle.y - 2, handle.width + 4, handle.height + 4, () => startScale(entry))
     const handleHovered = Hud.contains({ x: handle.x - 2, y: handle.y - 2, width: handle.width + 4, height: handle.height + 4 }, mouseX, mouseY) || (editor.drag != null && editor.drag.type == "scale")
@@ -833,8 +907,8 @@ const entryAt = (mouseX, mouseY) => {
 const drawOrder = () => {
     const entries = editor.entries.slice()
     entries.sort((a, b) => {
-        if (a.hud === editor.selected) return 1
-        if (b.hud === editor.selected) return -1
+        if (a.hud == editor.selected) return 1
+        if (b.hud == editor.selected) return -1
         return 0
     })
     return entries
@@ -847,7 +921,9 @@ gui.registerDraw((drawContext, mouseX, mouseY) => {
     editor.guiScale = ZRenderLib.getGUIScale()
     editor.controls = []
 
-    if (editor.drag && !ZKeys.isLeftMouseButtonDown()) finishDrag(true)
+    if (editor.drag && !ZKeys.isLeftMouseButtonDown()) {
+        finishDrag(true)
+    }
     buildEntries()
     updateDrag(mouseX, mouseY)
 
@@ -866,9 +942,13 @@ gui.registerDraw((drawContext, mouseX, mouseY) => {
     drawLinks(drawContext)
 
     const selectedEntry = editor.selected ? findEntry(editor.selected) : null
-    const hoveredEntry = editor.hovered && editor.hovered !== editor.selected ? findEntry(editor.hovered) : null
-    if (hoveredEntry) drawEntryControls(drawContext, hoveredEntry, mouseX, mouseY)
-    if (selectedEntry) drawEntryControls(drawContext, selectedEntry, mouseX, mouseY)
+    const hoveredEntry = editor.hovered && editor.hovered != editor.selected ? findEntry(editor.hovered) : null
+    if (hoveredEntry) {
+        drawEntryControls(drawContext, hoveredEntry, mouseX, mouseY)
+    }
+    if (selectedEntry) {
+        drawEntryControls(drawContext, selectedEntry, mouseX, mouseY)
+    }
 
     drawPanels(drawContext, selectedEntry, mouseX, mouseY)
     if (ordered.length == 0) {
@@ -887,7 +967,9 @@ gui.registerClicked((mouseX, mouseY, button) => {
             break
         }
     }
-    if (editor.scaleInput && !(pressed && pressed.scaleBox)) commitScaleInput()
+    if (editor.scaleInput && !(pressed && pressed.scaleBox)) {
+        commitScaleInput()
+    }
     if (pressed) {
         pressed.onPress(mouseX, mouseY)
         return
@@ -935,16 +1017,24 @@ register("guiKey", (name, keyCode, screen, event) => {
             }
             break
         case KEY.LEFT:
-            if (target) nudge(target, -1, 0)
+            if (target) {
+                nudge(target, -1, 0)
+            }
             break
         case KEY.RIGHT:
-            if (target) nudge(target, 1, 0)
+            if (target) {
+                nudge(target, 1, 0)
+            }
             break
         case KEY.UP:
-            if (target) nudge(target, 0, -1)
+            if (target) {
+                nudge(target, 0, -1)
+            }
             break
         case KEY.DOWN:
-            if (target) nudge(target, 0, 1)
+            if (target) {
+                nudge(target, 0, 1)
+            }
             break
         case KEY.Z:
             if (!ctrl) return
@@ -959,13 +1049,19 @@ register("guiKey", (name, keyCode, screen, event) => {
             redo()
             break
         case KEY.DELETE:
-            if (target) disableDisplay(target)
+            if (target) {
+                disableDisplay(target)
+            }
             break
         case KEY.M:
-            if (target) toggleMinimized(target)
+            if (target) {
+                toggleMinimized(target)
+            }
             break
         case KEY.R:
-            if (target) resetHuds([target])
+            if (target) {
+                resetHuds([target])
+            }
             break
         case KEY.TAB:
             cycleSelection(ZKeys.isShiftDown())

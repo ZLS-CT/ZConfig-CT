@@ -3,23 +3,23 @@ import { modulesFolderPath } from "ZCore"
 
 export class ExportableValue {
     constructor(initial) {
-        this._value = initial;
+        this._value = initial
     }
 
     get value() {
-        return this._value;
+        return this._value
     }
 
     set value(v) {
-        this._value = v;
+        this._value = v
     }
 
     toString() {
-        return String(this._value);
+        return `${this._value}`
     }
 
     valueOf() {
-        return this._value;
+        return this._value
     }
 }
 

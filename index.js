@@ -19,22 +19,22 @@ let scroll = [
         buffer: 0,
         x: 0,
         max: 0,
-        time: 0
+        time: 0,
     },
     {
         scroll: 0,
         buffer: 0,
         x: 0,
         max: 0,
-        time: 0
+        time: 0,
     },
     {
         scroll: 0,
         buffer: 0,
         x: 0,
         max: 0,
-        time: 0
-    }
+        time: 0,
+    },
 ]
 
 const GetElementName = (element) => {
@@ -62,17 +62,22 @@ export class ZConfigSettings {
 
     checkDependencies(requires) {
         if (!requires || requires.length == 0) return true
-        return requires.every(requiresData => {
-            const dependsOnVarName = Object.keys(requiresData)[0]
-            const dependsOnValue = requiresData[dependsOnVarName]
-            const dependsOnOption = this.data.persistent[dependsOnVarName]
+        for (let i = 0; i < requires.length; i++) {
+            let requiresData = requires[i]
+            if (!this.checkDependency(requiresData)) return false
+        }
+        return true
+    }
+    checkDependency(requiresData) {
+        const dependsOnVarName = Object.keys(requiresData)[0]
+        const dependsOnValue = requiresData[dependsOnVarName]
+        const dependsOnOption = this.data.persistent[dependsOnVarName]
 
-            if (!dependsOnOption) return false
-            if (typeof dependsOnValue == "function") {
-                return dependsOnValue(dependsOnOption.value)
-            }
-            return dependsOnOption.value == dependsOnValue
-        })
+        if (!dependsOnOption) return false
+        if (typeof dependsOnValue == "function") {
+            return dependsOnValue(dependsOnOption.value)
+        }
+        return dependsOnOption.value == dependsOnValue
     }
 
     IsElementHidden(element) {
@@ -95,8 +100,7 @@ export class ZConfigSettings {
             for (let key in option.value) {
                 if (!(key in option.placeholder)) {
                     delete option.value[key]
-                    let optIndex = option.options.findIndex(opt => opt[1] == key)
-                    if (optIndex != -1) option.options.splice(optIndex, 1)
+                    Utils.RemoveOptionByVarName(option.options, key)
                 }
             }
             for (let key in option.placeholder) {
@@ -121,7 +125,7 @@ export class ZConfigSettings {
     callOnChanged(option, oldValue = null) {
         if (this.listeners[option.varname || GetElementName(option)]) {
             const newOldValue = option.old || oldValue
-            const isSame = typeof newOldValue == "object" && newOldValue !== null
+            const isSame = typeof newOldValue == "object" && newOldValue != null
                 ? JSON.stringify(newOldValue) == JSON.stringify(option.value)
                 : newOldValue == option.value
             if (isSame) return
@@ -162,14 +166,14 @@ export class ZConfigSettings {
         }
         description = description ?? ""
         let found = false
-        for (let group of Object.values(this.data.groups)) {
-            for (let category of Object.keys(group)) {
+        Object.values(this.data.groups).forEach(group => {
+            Object.keys(group).forEach(category => {
                 if (categoryName == category) {
                     group[category].description = description
                     found = true
                 }
-            }
-        }
+            })
+        })
         if (!found) {
             throw new Error(`Category \`${categoryName}\` does not exist in module \`${this.moduleName}\``)
         }
@@ -181,16 +185,16 @@ export class ZConfigSettings {
         }
         description = description ?? ""
         let found = false
-        for (let group of Object.values(this.data.groups)) {
-            for (let category of Object.values(group)) {
-                for (let subcategoryKey of Object.keys(category["subcategories"])) {
+        Object.values(this.data.groups).forEach(group => {
+            Object.values(group).forEach(category => {
+                Object.keys(category["subcategories"]).forEach(subcategoryKey => {
                     if (subcategoryName == subcategoryKey) {
                         category["subcategories"][subcategoryKey].description = description
                         found = true
                     }
-                }
-            }
-        }
+                })
+            })
+        })
         if (!found) {
             throw new Error(`Subcategory \`${subcategoryName}\` does not exist in module \`${this.moduleName}\``)
         }
@@ -250,7 +254,7 @@ export class ZConfigSettings {
             result.push({
                 name: subName,
                 trimmedName: trimmedName,
-                trimmedNameWidth: trimmedName !== "default" ? ZRenderLib.getStringWidth(trimmedName) : 0,
+                trimmedNameWidth: trimmedName != "default" ? ZRenderLib.getStringWidth(trimmedName) : 0,
                 data: subData,
                 elements: elements,
             })
@@ -275,7 +279,9 @@ export class ZConfigSettings {
             let groupData = groupEntries[g][1]
             let groupCatKeys = Object.keys(groupData)
             let groupLongest = Utils.getLongest(groupCatKeys).width + categoryPadding * 5
-            if (groupLongest > categoryWidth) categoryWidth = groupLongest
+            if (groupLongest > categoryWidth) {
+                categoryWidth = groupLongest
+            }
             if (groupName == "default") continue
 
             let catEntries = Object.entries(groupData)
@@ -292,7 +298,9 @@ export class ZConfigSettings {
                 for (let s = 0; s < subcategories.length; s++) {
                     let elems = subcategories[s].elements
                     for (let e = 0; e < elems.length; e++) {
-                        if (elems[e].type == "hud") hudElements.push(elems[e])
+                        if (elems[e].type == "hud") {
+                            hudElements.push(elems[e])
+                        }
                     }
                 }
                 categories.push({
@@ -345,14 +353,16 @@ export class ZConfigSettings {
         const available = []
         for (let i = 0; i < hudOptions.length; i++) {
             let hud = Hud.getHudForOption(hudOptions[i])
-            if (hud && hud.isAvailable()) available.push(hud)
+            if (hud && hud.isAvailable()) {
+                available.push(hud)
+            }
         }
         return available
     }
 
     SetOptionValue(varname, value) {
         const option = this.data.allOptions[varname]
-        if (!option || option.value === value) return
+        if (!option || option.value == value) return
         const oldValue = option.value
         option.old = oldValue
         option.value = value
@@ -375,21 +385,30 @@ export class ZConfigSettings {
         this.gui.open()
     }
 
-    GetFirstVisibleCategory() {
-        let selectedCategory = null
-        Object.values(this.data.groups).forEach(groupData => {
-            if (selectedCategory) return
+    HasVisibleElements(categoryData) {
+        const subcategoryList = Object.values(categoryData.subcategories || {})
+        for (let i = 0; i < subcategoryList.length; i++) {
+            let subcategory = subcategoryList[i]
+            let elementList = Object.values(subcategory.elements)
+            for (let j = 0; j < elementList.length; j++) {
+                let element = elementList[j]
+                if (!this.IsElementHidden(element)) return true
+            }
+        }
+        return false
+    }
 
-            selectedCategory = Object.entries(groupData).find(([categoryName, categoryData]) => {
-                if (!categoryData.subcategories) return false
-                return Object.values(categoryData.subcategories).some(subcategory =>
-                    Object.values(subcategory.elements).some(element => {
-                        return !this.IsElementHidden(element)
-                    })
-                )
-            }) ?? null
-        })
-        return selectedCategory
+    GetFirstVisibleCategory() {
+        const groupList = Object.values(this.data.groups)
+        for (let i = 0; i < groupList.length; i++) {
+            let groupData = groupList[i]
+            let categoryList = Object.entries(groupData)
+            for (let j = 0; j < categoryList.length; j++) {
+                let category = categoryList[j]
+                if (this.HasVisibleElements(category[1])) return category
+            }
+        }
+        return null
     }
 
     constructor(localModuleName, moduleFolder, settingsFilePath = null, autosaveIntervalMinutes = 2.5) {
@@ -431,14 +450,14 @@ export class ZConfigSettings {
                 return
             }
             let selectedCategory = null
-            for (let groupData of Object.values(this.data.groups)) {
-                let groupHasVisibleElements = Object.values(groupData).some(categoryData => {
-                    if (!categoryData.subcategories) return false
-                    return Object.values(categoryData.subcategories).some(subcategory =>
-                        Object.values(subcategory.elements).some(element =>
-                            !this.IsElementHidden(element)
-                        )
-                    )
+            const groupList = Object.values(this.data.groups)
+            for (let i = 0; i < groupList.length; i++) {
+                let groupData = groupList[i]
+                let groupHasVisibleElements = false
+                Object.values(groupData).forEach(categoryData => {
+                    if (this.HasVisibleElements(categoryData)) {
+                        groupHasVisibleElements = true
+                    }
                 })
                 if (groupHasVisibleElements) {
                     selectedCategory = Object.entries(groupData)[0]
@@ -455,7 +474,8 @@ export class ZConfigSettings {
             this.data.save()
         })
         this.gui.registerScrolled((mx, my, dir) => {
-            for (let section of scroll) {
+            for (let i = 0; i < scroll.length; i++) {
+                let section = scroll[i]
                 if (mx > section.x) {
                     section.time = Date.now()
                     section.buffer += dir * 48
@@ -473,7 +493,7 @@ export class ZConfigSettings {
             if (query == lastSearchQuery) return
             lastSearchQuery = query
 
-            if (!query || query.trim() === '') {
+            if (!query || query.trim() == '') {
                 this.selectedCategory = this.GetFirstVisibleCategory()
                 return
             }
@@ -483,7 +503,7 @@ export class ZConfigSettings {
                 return
             }
 
-            if (!searchIndex || searchIndex === 0) {
+            if (!searchIndex) {
                 searchIndex = this.buildSearchIndex()
             }
 
@@ -505,9 +525,9 @@ export class ZConfigSettings {
                 subcategories: {
                     default: {
                         description: "",
-                        elements: {}
-                    }
-                }
+                        elements: {},
+                    },
+                },
             }
             for (let moduleName in results) {
                 for (let key in results[moduleName]) {
@@ -518,7 +538,7 @@ export class ZConfigSettings {
             const moduleNames = Object.keys(results).join("§f, §7")
             const categoryData = [
                 "§7Results for §f" + query + (Object.keys(results).length > 0 ? " §7from §f" + moduleNames : ""),
-                allResults
+                allResults,
             ]
 
             cachedSearchResults[query] = categoryData
@@ -527,7 +547,7 @@ export class ZConfigSettings {
 
         this.gui.registerDraw((drawContext, mx, my, ticks) => {
             let tooltip
-            for (let section of scroll) {
+            scroll.forEach(section => {
                 section.scroll += (section.buffer - section.scroll) * ((Date.now() - section.time) / 48)
                 section.buffer = Math.max(section.max * -1, Math.min(0, section.buffer))
                 section.scroll = Math.max(section.max * -1, Math.min(0, section.scroll))
@@ -536,7 +556,7 @@ export class ZConfigSettings {
                 if (!ZKeys.isLeftMouseButtonDown()) {
                     section.clicked = false
                 }
-            }
+            })
 
             let colors = {
                 primary: Variables.globalConfig.primaryColor ?? [90, 102, 255, 255],
@@ -776,9 +796,11 @@ export class ZConfigSettings {
                             }
                         }
                     }
-                    if (catVisible) visibleCats.push(catEntry)
+                    if (catVisible) {
+                        visibleCats.push(catEntry)
+                    }
                 }
-                if (visibleCats.length === 0) continue
+                if (visibleCats.length == 0) continue
 
                 currentGroupCount++
                 let rX = sidebarBaseX
@@ -806,7 +828,9 @@ export class ZConfigSettings {
                             }
                             hoverColor = cTertiary
                         }
-                        if (isSelected) hoverColor = cDark
+                        if (isSelected) {
+                            hoverColor = cDark
+                        }
                         if (hoverColor) {
                             ZRenderLib.drawRoundedRect(drawContext, rX, rrY - 2, sidebarRowWidth, 14, 4, hoverColor)
                         }
@@ -909,7 +933,7 @@ export class ZConfigSettings {
                 ZRenderLib.drawGUIString(drawContext, this.selectedCategory[0].trim(),
                     iconWidth + categoryWidth + paddingX + boxWidth / 2 - (ZRenderLib.getStringWidth(this.selectedCategory[0]) / 2),
                     catTitleY + 3,
-                    cText, 1, false, textShadow, 512
+                    cText, 1, false, textShadow, 512,
                 )
             }
             i += 0.1
@@ -961,7 +985,7 @@ export class ZConfigSettings {
                 if (allHidden) continue
 
                 // Draw subcategory title
-                if (subcategoryName !== "default" && !this.selectedSettings) {
+                if (subcategoryName != "default" && !this.selectedSettings) {
                     if (rY + 12 > scissorY && rY - 2 < scissorBottom) {
                         let stringWidth = subEntry.trimmedNameWidth
                         let rrX = rX + boxWidth / 2 - stringWidth / 2
@@ -973,7 +997,7 @@ export class ZConfigSettings {
                 }
 
                 // Draw subcategory description
-                if (subcategoryName !== "default" && subCategoryData.description && !this.selectedSettings) {
+                if (subcategoryName != "default" && subCategoryData.description && !this.selectedSettings) {
                     let descriptionLines = Utils.splitIntoLines(subCategoryData.description, boxWidth - 4)
                     for (let dl = 0; dl < descriptionLines.length; dl++) {
                         let y = titleHeight + paddingY + i * 12 + contentScroll
@@ -1017,9 +1041,7 @@ export class ZConfigSettings {
                         }
                         extraLines = option.options.length + listSize
                     } else if (option.type == "unorderedList") {
-                        let combinedList = new Set(option.options)
-                        for (let vi = 0; vi < option.value.length; vi++) combinedList.add(option.value[vi])
-                        unorderedCombinedSize = combinedList.size
+                        unorderedCombinedSize = Elements.getUnorderedListLineCount(option)
                         let listSize = -1
                         if (option.extra.editable) {
                             listSize = 0
@@ -1033,7 +1055,9 @@ export class ZConfigSettings {
                             if (option.type == "checkbox") {
                                 visibleCount = 0
                                 for (let oi = 0; oi < option.options.length; oi++) {
-                                    if (this.checkDependencies(option.options[oi][3]?.requires)) visibleCount++
+                                    if (this.checkDependencies(option.options[oi][3]?.requires)) {
+                                        visibleCount++
+                                    }
                                 }
                             }
                             lineOffset += 16 * visibleCount
@@ -1110,7 +1134,7 @@ export class ZConfigSettings {
                             tooltip = {
                                 line: tooltipText,
                                 x: resetBoxX + textWidth / 8,
-                                y: resetBoxY - 8
+                                y: resetBoxY - 8,
                             }
 
                             if (Utils.isLeftMouseButtonClicked()) {
@@ -1131,7 +1155,7 @@ export class ZConfigSettings {
                     if (option.canReset && !option.changed && inViewport) {
                         if (option.type != "slider" && option.type != "color" && option.type != "list") {
                             let val = option.value
-                            option.old = (val !== null && typeof val === "object") ? JSON.parse(JSON.stringify(val)) : val
+                            option.old = (val != null && typeof val == "object") ? JSON.parse(JSON.stringify(val)) : val
                         }
                     }
 
@@ -1398,7 +1422,7 @@ export class ZConfigSettings {
         data.type = "text"
         if (!data.extra) {
             data.extra = {
-                number: true
+                number: true,
             }
         }
         if (!data.placeholder) {
@@ -1418,7 +1442,7 @@ export class ZConfigSettings {
         data.type = "text"
         if (!data.extra) {
             data.extra = {
-                password: true
+                password: true,
             }
         }
         if (!data.placeholder) {
@@ -1535,7 +1559,7 @@ export class ZConfigSettings {
         }
         if (!data.extra) {
             data.extra = {
-                selection: true
+                selection: true,
             }
         }
         this._addOption(data)
@@ -1607,7 +1631,10 @@ export class ZConfigSettings {
 
         const persisted = this.data.persistent[data.varname]
         if (persisted && persisted.type == "list" && persisted.value) {
-            const staticKeys = new Set(data.options.map(arr => arr[1]))
+            const staticKeys = new Set()
+            data.options.forEach(opt => {
+                staticKeys.add(opt[1])
+            })
             for (let key in persisted.value) {
                 if (!staticKeys.has(key)) {
                     data.options.push([key, key])
@@ -1633,10 +1660,19 @@ export class ZConfigSettings {
             data.extra = {
                 editable: data.editable ?? true,
                 minimumHeight: data.minimumHeight ?? 4,
+                notes: data.notes ?? false,
             }
+        }
+        if (data.extra.notes && !data.extraPersistent) {
+            data.extraPersistent = { notes: {} }
         }
         this._addOption(data)
         return this
+    }
+    getListNote(varname, value) {
+        const option = this.data.persistent[varname]
+        if (!option || option.type != "unorderedList") return null
+        return Elements.getUnorderedListNote(option, value)
     }
     addCustomList(data) {
         this.addUnorderedList(data)
@@ -1676,7 +1712,7 @@ export class ZConfigSettings {
         return this
     }
     addCategory(name, options) {
-        for (let option of options) {
+        options.forEach(option => {
             option.category = name
             switch (option.type) {
                 case "slider":
@@ -1702,7 +1738,7 @@ export class ZConfigSettings {
                     this._addOption(option)
                     break
             }
-        }
+        })
     }
     runInOrder(callback) {
         callback(this)
@@ -1730,8 +1766,12 @@ export class ZConfigSettings {
         setupCallback = null,
         hud = null,
     }) {
-        if (type == "colour") type = "color"
-        if (!category) category = "default"
+        if (type == "colour") {
+            type = "color"
+        }
+        if (!category) {
+            category = "default"
+        }
         if (!this.data.groups[group]) {
             this.data.groups[group] = {}
         }

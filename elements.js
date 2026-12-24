@@ -121,7 +121,7 @@ export const drawMcColor = (drawContext, mx, my, x, y, option, mouseOver) => {
     // Second row: formatting codes k-o
     const formatCodes = ["k", "l", "m", "n", "o"]
     formatCodes.forEach((col, i) =>
-        drawColorCell(col, i, y + 17, 1, col == "l" ? 1.5 : 0)
+        drawColorCell(col, i, y + 17, 1, col == "l" ? 1.5 : 0),
     )
 }
 export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mouseOver) => {
@@ -176,7 +176,7 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
             alphaBarX, alphaBarY, 12, 128,
             ZRenderLib.WHITE,
             option.value.slice(0, 3),
-            ZRenderLib.GradientDirection.TOP_TO_BOTTOM
+            ZRenderLib.GradientDirection.TOP_TO_BOTTOM,
         )
 
         // Draw alpha bar cursor outline
@@ -212,7 +212,7 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
         option.extraPersistent.hueColor,
         ZRenderLib.BLACK,
         ZRenderLib.BLACK,
-        ZRenderLib.GradientDirection.TOP_LEFT_TO_BOTTOM_RIGHT
+        ZRenderLib.GradientDirection.TOP_LEFT_TO_BOTTOM_RIGHT,
     )
 
     // Draw main color square cursor outline
@@ -383,7 +383,7 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
         drawTooltip({
             line: `${Math.floor(option.value * width) / width}${option.extra.isPercent ? "%" : ""}`,
             x: mx,
-            y: y
+            y: y,
         })
         Utils.UpdateInputFieldText(option, `${option.value}${option.extra.isPercent ? "%" : ""}`)
     } else if (option.clicked) {
@@ -404,7 +404,7 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
             const oldValue = JSON.parse(JSON.stringify(option.value))
             option.value = normalizeValue(newValue, false)
 
-            if (`${option.value}` !== input.text) {
+            if (`${option.value}` != input.text) {
                 input.text = `${option.value}${option.extra.isPercent ? "%" : ""}`
                 settingsObject.callOnChanged(option, oldValue)
             }
@@ -570,20 +570,31 @@ export const drawKeybind = (drawContext, mx, my, x, y, width, option, settingsOb
     }
 }
 
+const getOptionNames = (optionList) => {
+    const names = []
+    optionList.forEach(opt => {
+        names.push(opt[0])
+    })
+    return names
+}
+
 export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
     let linePrefix = ""
     let linePrefixWidth = 0
     const lineOffsetX = 1 + 4
     if (option.extra.lineIndices) {
-        const maxIndexNum = option.options.filter((_, i) => {
-            return option.value[option.options[i][1]] !== null
-        }).length + 1
+        let maxIndexNum = 1
+        option.options.forEach(opt => {
+            if (option.value[opt[1]] != null) {
+                maxIndexNum++
+            }
+        })
         linePrefixWidth = ZRenderLib.getStringWidth(`${maxIndexNum} §8| §r`)
     } else {
         linePrefix = "= "
         linePrefixWidth = ZRenderLib.getStringWidth(linePrefix)
     }
-    const width = Math.max(116, Utils.getLongest(option.options.map(opt => opt[0])).width + (2 * lineOffsetX) + 8 + linePrefixWidth)
+    const width = Math.max(116, Utils.getLongest(getOptionNames(option.options)).width + (2 * lineOffsetX) + 8 + linePrefixWidth)
     const height = option.options.length * 12 + 4 + 4 + 6
     y -= 8
 
@@ -592,10 +603,16 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
 
     const addButtonX = x + width - 10
     const addButtonY = y + 4
-    const addOptions = option.options.filter(opt => option.value[opt[1]] == null)
-    const activeOptions = option.options
-        .filter(opt => option.value[opt[1]] != null)
-        .sort((a, b) => option.value[a[1]] - option.value[b[1]])
+    const addOptions = []
+    const activeOptions = []
+    option.options.forEach(opt => {
+        if (option.value[opt[1]] == null) {
+            addOptions.push(opt)
+        } else {
+            activeOptions.push(opt)
+        }
+    })
+    activeOptions.sort((a, b) => option.value[a[1]] - option.value[b[1]])
     activeOptions.forEach((opt, index) => {
         option.value[opt[1]] = index
     })
@@ -616,7 +633,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
         }
 
         // Lines
-        if (option.clicked?.[0] !== arr[0]) {
+        if (option.clicked?.[0] != arr[0]) {
             let realLinePrefix = option.extra.lineIndices ? `${option.value[arr[1]] + 1} §8| §r` : linePrefix
             ZRenderLib.drawGUIString(drawContext, `${realLinePrefix}${arr[0]}`, x + lineOffsetX, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             ZRenderLib.drawGUIString(drawContext, "⤬", x + width - 10, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
@@ -629,8 +646,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
                     if (Utils.isMouseover(mx, my, x + width - 12, rY - 1, 10, 10)) {
                         const isCustom = option.placeholder && !(arr[1] in option.placeholder)
                         if (isCustom) {
-                            const optIndex = option.options.findIndex(opt => opt[1] == arr[1])
-                            if (optIndex !== -1) option.options.splice(optIndex, 1)
+                            Utils.RemoveOptionByVarName(option.options, arr[1])
                             delete option.value[arr[1]]
                         } else {
                             for (let key in option.value) {
@@ -670,7 +686,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
         if (addOptions.length == 0) {
             option.addMenuOpen = false
         }
-        for (let arr of addOptions) {
+        addOptions.forEach(arr => {
             let optionBoxX = x + 1
             let optionBoxY = y + i * 12 + 13
             let optionBoxWidth = width - 2
@@ -693,7 +709,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
             // Lines
             ZRenderLib.drawGUIString(drawContext, `+ ${arr[0]}`, optionBoxX + 4, optionBoxY + 2, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             i++
-        }
+        })
     }
 
     if (!option.addMenuOpen && Utils.isMouseover(mx, my, addButtonX - 2.5, addButtonY - 1, 10, 10) && addOptions.length > 0) {
@@ -711,7 +727,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
         if (isOverLimit) return
         const newValue = Variables.inputs[option.varname].text
         if (newValue == "") return
-        if (option.options.some(opt => opt[0] == newValue)) return
+        if (getOptionNames(option.options).includes(newValue)) return
         Variables.inputs[option.varname].text = ""
 
         option.old = JSON.parse(JSON.stringify(option.value))
@@ -777,9 +793,68 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
     ZRenderLib.drawRoundedRect(drawContext, textBoxX, textBoxY, textBoxWidth, textBoxHeight, 3, Variables.globalColors.dark)
     Variables.inputs[option.varname].draw(drawContext, textBoxX + 2, textBoxY + 1, width, 12)
 }
+const NOTE_WRAP_WIDTH = 180
+const NOTE_PREFIX = "§7"
+
+const getListNotes = (option) => {
+    if (!option.extra || !option.extra.notes) return null
+    if (!option.extraPersistent) {
+        option.extraPersistent = {}
+    }
+    if (!option.extraPersistent.notes) {
+        option.extraPersistent.notes = {}
+    }
+    return option.extraPersistent.notes
+}
+
+const getNoteLines = (note) => {
+    if (!note) return []
+    return Utils.splitIntoLines(note, NOTE_WRAP_WIDTH)
+}
+
+export const getUnorderedListNote = (option, value) => {
+    const notes = getListNotes(option)
+    if (!notes) return null
+    if (notes.hasOwnProperty(value)) return notes[value]
+    const lowerValue = `${value}`.toLowerCase()
+    for (let noteKey in notes) {
+        if (noteKey.toLowerCase() == lowerValue) return notes[noteKey]
+    }
+    return null
+}
+
+export const setUnorderedListNote = (option, value, note) => {
+    const notes = getListNotes(option)
+    if (!notes) return
+    const trimmed = `${note ?? ""}`.trim()
+    if (trimmed == "") {
+        delete notes[value]
+    } else {
+        notes[value] = trimmed
+    }
+    option.changed = true
+}
+
+export const getUnorderedListLineCount = (option) => {
+    const combinedList = new Set([...option.options, ...option.value])
+    if (!getListNotes(option)) return combinedList.size
+    let lineCount = 0
+    combinedList.forEach(value => {
+        lineCount += 1 + getNoteLines(getUnorderedListNote(option, value)).length
+    })
+    return lineCount
+}
+
 export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mouseOver) => {
+    const notesEnabled = !!getListNotes(option)
     const TryAddNewListValue = () => {
         const newValue = Variables.inputs[option.varname].text
+        if (notesEnabled && option.noteTarget != null) {
+            setUnorderedListNote(option, option.noteTarget, newValue)
+            option.noteTarget = null
+            Variables.inputs[option.varname].text = ""
+            return
+        }
         if (newValue == "") return
         if (option.value.includes(newValue)) return
         Variables.inputs[option.varname].text = ""
@@ -801,39 +876,68 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
     const linePrefix = "- "
     const lineOffsetX = 1 + 4
     const lineOffsetY = 1 + 2
-    const boxWidth = Math.max(116, Math.min(width - 2, Utils.getLongest([...combinedList]).width + (2 * lineOffsetX) + 8 + ZRenderLib.getStringWidth(linePrefix)))
-    const height = Math.max(option.extra.minimumHeight * 12, combinedList.size * 12 + 2)
+    const minimumContentWidth = notesEnabled ? NOTE_WRAP_WIDTH + 2 * lineOffsetX + 8 : 0
+    const boxWidth = Math.max(116, minimumContentWidth, Math.min(width - 2, Utils.getLongest([...combinedList]).width + (2 * lineOffsetX) + 8 + ZRenderLib.getStringWidth(linePrefix)))
+    const totalLines = notesEnabled ? getUnorderedListLineCount(option) : combinedList.size
+    const height = Math.max(option.extra.minimumHeight * 12, totalLines * 12 + 2)
     y -= 8
 
     // Background
     ZRenderLib.drawRect(drawContext, x, y, boxWidth, height, Variables.globalColors.primary)
     ZRenderLib.drawRect(drawContext, x + 1, y + 1, boxWidth - 2, height - 2, Variables.globalColors.dark)
 
+    let lineIndex = 0
     option.value.forEach((line, index) => {
-        let rY = y + index * 12 + lineOffsetY
+        let rY = y + lineIndex * 12 + lineOffsetY
+        let noteLines = notesEnabled ? getNoteLines(getUnorderedListNote(option, line)) : []
+        let rowHeight = 12 * (1 + noteLines.length)
+        lineIndex += 1 + noteLines.length
 
         // Hover hightlight
-        if (Utils.isMouseover(mx, my, x + 1, rY - 2, boxWidth - 2, 12)) {
-            ZRenderLib.drawRect(drawContext, x + 1, rY - 2, boxWidth - 2, 12, Variables.globalColors.light)
+        let isRowHover = Utils.isMouseover(mx, my, x + 1, rY - 2, boxWidth - 2, rowHeight)
+        let isRemoveHover = Utils.isMouseover(mx, my, x + boxWidth - 12, rY - 1, 10, 10)
+        let isSelected = notesEnabled && option.noteTarget == line
+
+        if (isRowHover || isSelected) {
+            ZRenderLib.drawRect(drawContext, x + 1, rY - 2, boxWidth - 2, rowHeight, Variables.globalColors.light)
         }
 
         // Lines
         ZRenderLib.drawGUIString(drawContext, `${linePrefix}${line}`, x + lineOffsetX, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, boxWidth - 18)
         ZRenderLib.drawGUIString(drawContext, "⤬", x + boxWidth - 10, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+        noteLines.forEach((noteLine, noteIndex) => {
+            ZRenderLib.drawGUIString(drawContext, `${NOTE_PREFIX}${noteLine}`, x + lineOffsetX + ZRenderLib.getStringWidth(linePrefix), rY + 12 * (noteIndex + 1), Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, boxWidth - 18)
+        })
 
         // X Button
-        if (Utils.isMouseover(mx, my, x + boxWidth - 12, rY - 1, 10, 10)) {
+        if (isRemoveHover) {
             if (Utils.isLeftMouseButtonClicked()) {
                 option.old = JSON.parse(JSON.stringify(option.value))
                 option.value.splice(index, 1)
+                if (notesEnabled) {
+                    setUnorderedListNote(option, line, "")
+                    if (option.noteTarget == line) {
+                        option.noteTarget = null
+                    }
+                }
                 option.changed = true
+            }
+        } else if (notesEnabled && isRowHover && option.extra.editable) {
+            if (Utils.isLeftMouseButtonClicked()) {
+                if (option.noteTarget == line) {
+                    option.noteTarget = null
+                    Variables.inputs[option.varname].text = ""
+                } else {
+                    option.noteTarget = line
+                    Variables.inputs[option.varname].text = getUnorderedListNote(option, line) || ""
+                }
             }
         }
     })
 
     if (!option.extra.editable) return
 
-    const buttonLabel = "Add"
+    const buttonLabel = notesEnabled && option.noteTarget != null ? "Save Note" : "Add"
     const buttonLabelWidth = ZRenderLib.getStringWidth(buttonLabel)
     const buttonWidth = Math.max(Math.min(buttonLabelWidth + 8, boxWidth), 16)
     const buttonHeight = 16
@@ -897,21 +1001,33 @@ export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, con
 }
 
 export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOver) => {
-    const visibleOptions = option.options.filter(([_, __, ___, extra]) => {
-        if (!extra || !extra.requires) return true
-        return config.checkDependencies(extra.requires)
+    const visibleOptions = []
+    option.options.forEach(opt => {
+        const extra = opt[3]
+        if (extra?.requires && !config.checkDependencies(extra.requires)) return
+        visibleOptions.push(opt)
     })
 
     const progress = Utils.lerp(option.progress, option.down ? 1 : 0, option.time, 100)
-    const w = Math.max(80, Utils.getLongest(visibleOptions.map(([prettyName, _]) => prettyName)).width + 24)
+    const w = Math.max(80, Utils.getLongest(getOptionNames(visibleOptions)).width + 24)
 
-    // Draw option outline
     ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, w + doubleInsetSpacing, 16 * (option.down ? visibleOptions.length + 1 : 1) * (progress || 1) + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
 
     // Draw option outline
-    const selectedLabel = option.value.length == 0 ? "None"
-        : option.value.length > 1 ? "... (" + option.value.length + ")"
-        : option.options.find(([_, varName]) => varName == option.value[0])?.[0] ?? option.value[0]
+    let selectedLabel = option.value[0]
+    if (option.value.length == 0) {
+        selectedLabel = "None"
+    } else if (option.value.length > 1) {
+        selectedLabel = `... (${option.value.length})`
+    } else {
+        for (let i = 0; i < option.options.length; i++) {
+            let opt = option.options[i]
+            if (opt[1] == option.value[0]) {
+                selectedLabel = opt[0]
+                break
+            }
+        }
+    }
     let mainFlatCorners = (option.down) ? ZRenderLib.BOTTOM_FLAT_CORNERS : ZRenderLib.FlattenRoundedRectCorner.NONE
     ZRenderLib.drawRoundedRect(drawContext, x, y, w, 16, 4, Variables.globalColors.primary, mainFlatCorners)
     ZRenderLib.drawGUIString(drawContext, selectedLabel, x + 4, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
@@ -924,7 +1040,12 @@ export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOve
             let mOver = Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
             if (mOver && Utils.isLeftMouseButtonClicked()) {
                 if (option.value.includes(varName)) {
-                    option.value = option.value.filter(opt => opt !== varName)
+                    const newValue = []
+                    option.value.forEach(selectedVarName => {
+                        if (selectedVarName == varName) return
+                        newValue.push(selectedVarName)
+                    })
+                    option.value = newValue
                 } else {
                     option.value.push(varName)
                 }

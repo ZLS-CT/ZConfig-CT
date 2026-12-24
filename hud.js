@@ -39,11 +39,11 @@ export const isLeftMouseButton = (button) => button == ZKeys.getKeyCode("LEFT_MO
 
 export const getColors = () => Variables.globalColors ?? Variables.colorPresets.Default
 
-export const textShadow = () => !Variables.globalConfig || Variables.globalConfig.globalTextShadow !== false
+export const textShadow = () => !Variables.globalConfig || Variables.globalConfig.globalTextShadow != false
 
 export const textWidth = (text) => {
     let width = textWidthCache.get(text)
-    if (width === undefined) {
+    if (width == undefined) {
         width = ZRenderLib.getStringWidth(text)
         textWidthCache.set(text, width)
     }
@@ -75,12 +75,20 @@ const copyAttach = (attach) => attach ? {
 
 const attachesEqual = (a, b) => {
     if (!a || !b) return !a && !b
-    return a.to == b.to && ATTACH_KEYS.every(key => a[key] == b[key])
+    if (a.to != b.to) return false
+    for (let i = 0; i < ATTACH_KEYS.length; i++) {
+        let key = ATTACH_KEYS[i]
+        if (a[key] != b[key]) return false
+    }
+    return true
 }
 
 const normalizeAttach = (attach) => {
-    if (!attach || typeof attach != "object" || typeof attach.to != "string") return null
-    if (!ATTACH_KEYS.every(key => typeof attach[key] == "number")) return null
+    if (!attach || !attach.to) return null
+    for (let i = 0; i < ATTACH_KEYS.length; i++) {
+        let key = ATTACH_KEYS[i]
+        if (attach[key] == null) return null
+    }
     return copyAttach(attach)
 }
 
@@ -113,9 +121,11 @@ export const createDefaultState = (def) => {
 
 const normalizeState = (value, defaults) => {
     const state = copyState(defaults)
-    if (value && typeof value == "object") {
+    if (value) {
         for (let key in defaults) {
-            if (key != "attach" && typeof value[key] == typeof defaults[key]) state[key] = value[key]
+            if (key != "attach" && value[key] != null) {
+                state[key] = value[key]
+            }
         }
         state.attach = normalizeAttach(value.attach)
     }
@@ -144,7 +154,7 @@ export const layoutHuds = (items, screenWidth, screenHeight, guiScale) => {
 
 export class HudElement {
     constructor(option, config, def) {
-        if (typeof def.content != "function") throw new Error(`HUD "${option.varname}" needs a content function.`)
+        if (!def.content) throw new Error(`HUD "${option.varname}" needs a content function.`)
         this.option = option
         this.config = config
         this.def = def
@@ -185,8 +195,24 @@ export class HudElement {
 
     canToggleFeature() {
         const requires = this.option.requires ?? []
-        if (this.isFeatureOn()) return requires.some(requirement => requirement[Object.keys(requirement)[0]] === true)
-        return requires.every(requirement => typeof requirement[Object.keys(requirement)[0]] != "function" || this.config.checkDependencies([requirement]))
+        if (this.isFeatureOn()) {
+            for (let i = 0; i < requires.length; i++) {
+                let requirement = requires[i]
+                if (this.isSwitchRequirement(requirement)) return true
+            }
+            return false
+        }
+        for (let i = 0; i < requires.length; i++) {
+            let requirement = requires[i]
+            let value = Object.values(requirement)[0]
+            if (typeof value == "function" && !this.config.checkDependency(requirement)) return false
+        }
+        return true
+    }
+
+    isSwitchRequirement(requirement) {
+        const varname = Object.keys(requirement)[0]
+        return requirement[varname] == true && this.config.data.allOptions[varname]?.type == "switch"
     }
 
     setFeatureOn(on) {
@@ -200,9 +226,8 @@ export class HudElement {
             return
         }
         for (let i = requires.length - 1; i >= 0; i--) {
-            let varname = Object.keys(requires[i])[0]
-            if (requires[i][varname] !== true) continue
-            this.config.SetOptionValue(varname, false)
+            if (!this.isSwitchRequirement(requires[i])) continue
+            this.config.SetOptionValue(Object.keys(requires[i])[0], false)
             return
         }
     }
@@ -227,7 +252,7 @@ export class HudElement {
     isAttachedTo(other) {
         let parent = this.getParent()
         for (let depth = 0; parent && depth < MAX_ATTACH_DEPTH; depth++) {
-            if (parent === other) return true
+            if (parent == other) return true
             parent = parent.getParent()
         }
         return false
@@ -377,7 +402,9 @@ register("RenderHudOverlay", (drawContext) => {
         let hud = huds[i]
         if (!hud.isVisible() || !hud.isEnabled()) continue
         let content = hud.getContent(false)
-        if (content) items.push({ hud, content })
+        if (content) {
+            items.push({ hud, content })
+        }
     }
     layoutHuds(items, screenSize.width, screenSize.height, guiScale)
     for (let i = 0; i < items.length; i++) {
@@ -393,7 +420,9 @@ register("RenderHudOverlay", (drawContext) => {
                 drawIconButton(drawContext, button, "minimize", contains(button, mouseX, mouseY))
             }
         }
-        if (inChat) chatTargets.push(hud)
+        if (inChat) {
+            chatTargets.push(hud)
+        }
     }
 })
 

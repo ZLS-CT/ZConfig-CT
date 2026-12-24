@@ -31,7 +31,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
             "wow\n" +
             "this is a normal paragraph\n" +
             "it can have multiple lines"
-        )
+        ),
     })
     .addParagraph({
         varname: "simpleNormalParagraph2",
@@ -43,7 +43,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
             "wow\n" +
             "this is a normal paragraph\n" +
             "it can have multiple lines"
-        )
+        ),
     })
     .addMarkdown({
         varname: "simpleInlineMarkdown",
@@ -51,13 +51,13 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         name: "Markdown",
         category: "Examples",
         subcategory: "Paragraph",
-        value: FileLib.read("ZConfigExample", "ExampleMarkdown.md")
+        value: FileLib.read("ZConfigExample", "ExampleMarkdown.md"),
     })
     .addMarkdown({
         varname: "simpleMarkdown",
         group: "Debug",
         name: "Markdown",
-        value: FileLib.read("ZConfigExample", "ExampleMarkdown.md")
+        value: FileLib.read("ZConfigExample", "ExampleMarkdown.md"),
     })
     .addButton({
         varname: "simpleButton",
@@ -69,7 +69,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         onPress: () => {
             ChatLib.chat("Hello!")
             Client.currentGui.close()
-        }
+        },
     })
     .addHud({
         varname: "simpleHud1",
@@ -104,7 +104,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         alpha: false,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Color changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addMinecraftColor({
         varname: "simpleMinecraftColor",
@@ -115,7 +115,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         description: "Lets you pick a color and a modifier that works in text rendering",
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Minecraft Color changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addList({
         varname: "simpleList1",
@@ -138,7 +138,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         ],
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | List changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}`)
-        }
+        },
     })
     .addList({
         varname: "simpleList2",
@@ -164,7 +164,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         },
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | List changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}`)
-        }
+        },
     })
     .addList({
         varname: "simpleList3",
@@ -192,7 +192,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         },
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | List changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}`)
-        }
+        },
     })
     .addUnorderedList({
         varname: "simpleUnorderedList1",
@@ -219,7 +219,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         },
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Unorderable list changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}`)
-        }
+        },
     })
     .addUnorderedList({
         varname: "simpleUnorderedList2",
@@ -246,7 +246,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         },
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Unorderable list changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}`)
-        }
+        },
     })
     .addDropDown({
         varname: "simpleDropdown",
@@ -282,7 +282,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         ],
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Selection changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSlider({
         varname: "simpleDecimalSlider",
@@ -301,7 +301,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         placeholder: 25,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Slider changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSlider({
         varname: "simpleIntegerSlider",
@@ -319,7 +319,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         placeholder: 30,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Slider changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSlider({
         varname: "simplePercentSlider",
@@ -331,7 +331,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         isPercent: true,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Slider changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSlider({
         varname: "simpleDefaultSlider",
@@ -345,7 +345,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         description: "Allows you to select a number from any range, defaults to 0-100",
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Slider changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSwitch({
         varname: "simpleToggle1",
@@ -360,7 +360,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         placeholder: false,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Switch changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSwitch({
         varname: "simpleToggle2",
@@ -375,7 +375,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         placeholder: false,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Switch changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSwitch({
         varname: "simpleToggle3",
@@ -390,7 +390,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         placeholder: false,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Switch changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addSwitch({
         varname: "simpleToggle4",
@@ -405,7 +405,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         placeholder: false,
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Switch changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addTextInput({
         varname: "simpleTextInput",
@@ -421,7 +421,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         ],
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Text changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addNumberInput({
         varname: "simpleNumberInput",
@@ -433,7 +433,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         value: "100",
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Number changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addPasswordInput({
         varname: "simplePasswordInput",
@@ -445,7 +445,7 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         value: "Password",
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Password changed from ${oldValue} to ${newValue}`)
-        }
+        },
     })
     .addCheckbox({
         varname: "simpleMultiCheckbox",
@@ -457,11 +457,11 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
         options: [
             "Check 1",
             "Check 2",
-            "Check 3"
+            "Check 3",
         ],
         onValueChanged: (option, oldValue, newValue) => {
             ChatLib.chat(`${option.varname} | Checkbox changed from [${oldValue.join(", ")}] to [${newValue.join(", ")}]`)
-        }
+        },
     })
     .addKeybind({
         varname: "simpleKeybind1",
@@ -518,11 +518,11 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
     })
     .setCategoryDescription(
         "Examples",
-        "A list of every example setting type available in ZConfig"
+        "A list of every example setting type available in ZConfig",
     )
     .setSubcategoryDescription(
         "Slider",
-        "A collection of different slider examples"
+        "A collection of different slider examples",
     )
 
 register("worldLoad", () => {

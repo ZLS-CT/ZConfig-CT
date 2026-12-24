@@ -242,17 +242,24 @@ function Command_HandleExportPreset(presetName) {
         ChatMessage(`&7[&aZConfig&7] &6-> &cPreset &7\`&e${presetName}&7\`&c not found!`)
         return
     }
+    const roundColor = (color) => {
+        const roundedColor = []
+        color.forEach(value => {
+            roundedColor.push(Math.round(value))
+        })
+        return roundedColor
+    }
     const shortenPresetData = {
-        0: presetData.primary.map(Math.round),
-        1: presetData.secondary.map(Math.round),
-        2: presetData.tertiary.map(Math.round),
-        3: presetData.darker.map(Math.round),
-        4: presetData.dark.map(Math.round),
-        5: presetData.light.map(Math.round),
-        6: presetData.bright.map(Math.round),
-        7: presetData.transparent.map(Math.round),
-        8: presetData.text.map(Math.round),
-        9: presetData.secondaryText.map(Math.round),
+        0: roundColor(presetData.primary),
+        1: roundColor(presetData.secondary),
+        2: roundColor(presetData.tertiary),
+        3: roundColor(presetData.darker),
+        4: roundColor(presetData.dark),
+        5: roundColor(presetData.light),
+        6: roundColor(presetData.bright),
+        7: roundColor(presetData.transparent),
+        8: roundColor(presetData.text),
+        9: roundColor(presetData.secondaryText),
     }
     const encodedPreset = encodePreset(presetName, shortenPresetData)
     ChatMessage(`&7[&aZConfig&7] &6-> &aSuccessfully exported preset &7\`&e${presetName}&7\` &ato clipboard!`)
@@ -275,11 +282,11 @@ function Command_HandleListPresets() {
                 text: `&6[Export]`,
                 clickEvent: {
                     action: "run_command",
-                    value: `/zconfigpreset export ${presetName}`
+                    value: `/zconfigpreset export ${presetName}`,
                 },
                 hoverEvent: {
                     action: "show_text",
-                    value: `&6Export Preset ${presetName}`
+                    value: `&6Export Preset ${presetName}`,
                 },
             })
             .withText(" ")
@@ -287,11 +294,11 @@ function Command_HandleListPresets() {
                 text: `&6[Delete]`,
                 clickEvent: {
                     action: "run_command",
-                    value: `/zconfigpreset delete ${presetName}`
+                    value: `/zconfigpreset delete ${presetName}`,
                 },
                 hoverEvent: {
                     action: "show_text",
-                    value: `&6Delete Preset ${presetName}`
+                    value: `&6Delete Preset ${presetName}`,
                 },
             })
     })
@@ -401,7 +408,7 @@ const globalConfig = new ZConfigSettings(Variables.globalConfigName, "ZConfig", 
         description: "Whether the background should be darkened when the settings menu is open",
         placeholder: true,
         requires: [
-            {"globalFullscreen": false}
+            {"globalFullscreen": false},
         ],
     })
     .addSwitch({
