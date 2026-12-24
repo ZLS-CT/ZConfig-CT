@@ -661,7 +661,14 @@ export class TextInput {
     draw(drawContext, x, y, w, h, reservedRightWidth = 6) {
         const mx = Client.getMouseX()
         const my = Client.getMouseY()
-        const text = (this.password && !this.isActive) ? ("*").repeat((this.text || this.placeholderText).length) : this.text || this.placeholderText || ""
+        let text = this.text || ""
+        if (!this.isActive) {
+            if (!this.text) {
+                text = this.placeholderText || ""
+            } else if (this.password) {
+                text = ("*").repeat(this.text.length)
+            }
+        }
         const newColor = this.isActive || (mx > x - 2 && mx < x + w + 2 && my > y - 2 && my < y + h + 2) ? this.selectedTextColor : (this.useGlobalTextColor ? Variables.globalColors.text : this.rgba)
 
         const effectiveWidth = Math.max(0, w - reservedRightWidth)
