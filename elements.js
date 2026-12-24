@@ -850,6 +850,31 @@ export const setUnorderedListNote = (option, value, note) => {
     option.changed = true
 }
 
+export const replaceUnorderedListValue = (option, value, newValue) => {
+    const index = option.value.indexOf(value)
+    if (index == -1 || value == newValue) return
+
+    const note = getUnorderedListNote(option, value)
+    const isDuplicate = option.value.includes(newValue)
+    if (isDuplicate) {
+        option.value.splice(index, 1)
+    } else {
+        option.value[index] = newValue
+    }
+    if (option.noteTarget == value) {
+        option.noteTarget = newValue
+    }
+    if (!note) return
+
+    const notes = getListNotes(option)
+    delete notes[value]
+    if (isDuplicate && notes[newValue] && notes[newValue] != note) {
+        notes[newValue] = `${notes[newValue]} ${note}`
+    } else {
+        notes[newValue] = note
+    }
+}
+
 export const getUnorderedListLineCount = (option) => {
     const combinedList = new Set([...option.options, ...option.value])
     if (!getListNotes(option)) return combinedList.size
@@ -860,7 +885,7 @@ export const getUnorderedListLineCount = (option) => {
     return lineCount
 }
 
-export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mouseOver) => {
+export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mouseOver, drawTooltip) => {
     const notesEnabled = !!getListNotes(option)
     const TryAddNewListValue = () => {
         const newValue = Variables.inputs[option.varname].text
@@ -873,13 +898,15 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
         if (newValue == "") return
         if (option.value.includes(newValue)) return
         Variables.inputs[option.varname].text = ""
+        option.old = JSON.parse(JSON.stringify(option.value))
         option.value.push(newValue)
         option.changed = true
     }
     if (!Variables.inputs[option.varname]) {
         Variables.inputs[option.varname] = new Utils.TextInput("Type here...", true, false, false)
         Variables.inputs[option.varname].onGuiKey((text) => {
-            Variables.inputs[option.varname].text = text
+            const shouldUppercase = option.extra.uppercase && option.noteTarget == null
+            Variables.inputs[option.varname].text = shouldUppercase ? text.toUpperCase() : text
         })
 
         Variables.inputs[option.varname].onEnter((text) => {
@@ -913,13 +940,22 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
         let isRowHover = Utils.isMouseover(mx, my, x + 1, rY - 2, boxWidth - 2, rowHeight)
         let isRemoveHover = Utils.isMouseover(mx, my, x + boxWidth - 12, rY - 1, 10, 10)
         let isSelected = notesEnabled && option.noteTarget == line
+        let lineError = option.extra.getLineError ? option.extra.getLineError(line) : null
 
         if (isRowHover || isSelected) {
             ZRenderLib.drawRect(drawContext, x + 1, rY - 2, boxWidth - 2, rowHeight, Variables.globalColors.light)
         }
 
+        if (lineError && isRowHover) {
+            drawTooltip({
+                line: lineError,
+                x: mx + 4,
+                y: my - 8,
+            })
+        }
+
         // Lines
-        ZRenderLib.drawGUIString(drawContext, `${linePrefix}${line}`, x + lineOffsetX, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, boxWidth - 18)
+        ZRenderLib.drawGUIString(drawContext, `${linePrefix}${line}`, x + lineOffsetX, rY, lineError ? ZRenderLib.RED : Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, boxWidth - 18)
         ZRenderLib.drawGUIString(drawContext, "⤬", x + boxWidth - 10, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
         noteLines.forEach((noteLine, noteIndex) => {
             ZRenderLib.drawGUIString(drawContext, `${NOTE_PREFIX}${noteLine}`, x + lineOffsetX + ZRenderLib.getStringWidth(linePrefix), rY + 12 * (noteIndex + 1), Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, boxWidth - 18)
@@ -1110,4 +1146,352 @@ export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOve
         option.time = Date.now()
         option.progress = (option.down ? 0 : 1)
     }
+}
+
+const gridChipHeight = 12
+const gridRowHeight = 16
+const gridGap = 4
+const gridCompactButtonWidth = 16
+const gridEditorPadding = 6
+const gridEditorHeaderHeight = 12
+const gridItemModes = ["always", "never"]
+const gridResetLabel = "Reset"
+const gridAddLabel = "Add"
+const gridSwitchWidth = 40
+const gridSwitchHeight = 10
+
+const getChipWidth = (label) => {
+    return Math.ceil(ZRenderLib.getStringWidth(label)) + 8
+}
+export const getSelectionGridHeaderWidth = () => {
+    return getChipWidth(gridResetLabel) + gridSwitchWidth + gridGap * 4
+}
+
+const isSelectionGridEnabled = (option, config) => {
+    const toggleVarname = option.extra.toggleVarname
+    return !toggleVarname || config[toggleVarname] == true
+}
+const isSelectionGridCompact = (option) => {
+    for (let i = 0; i < option.options.length; i++) {
+        if (option.options[i].choices.length > 1) return false
+    }
+    return true
+}
+
+const getGridItemsLabel = (rowValue, isCompact) => {
+    const itemCount = rowValue.always.length + rowValue.never.length
+    if (isCompact) return itemCount > 0 ? `${itemCount}` : "+"
+    return itemCount > 0 ? `Items (${itemCount})` : "Items"
+}
+const removeGridItem = (rowValue, item) => {
+    const itemLists = [rowValue.always, rowValue.never]
+    itemLists.forEach(itemList => {
+        const index = itemList.indexOf(item)
+        if (index != -1) {
+            itemList.splice(index, 1)
+        }
+    })
+}
+const getGridInput = (option, mode) => {
+    return Variables.inputs[`${option.varname}-${mode}`]
+}
+const clearGridInput = (input) => {
+    input.text = ""
+    input.pointerIndex = 0
+}
+const tryAddGridItem = (option, mode) => {
+    const input = getGridInput(option, mode)
+    let item = input.text.trim()
+    if (item == "" || option.openRowKey == null) return
+    if (option.extra.formatItem) {
+        item = option.extra.formatItem(item)
+    }
+    clearGridInput(input)
+
+    const rowValue = option.value[option.openRowKey]
+    if (rowValue[mode].includes(item)) return
+    removeGridItem(rowValue, item)
+    rowValue[mode].push(item)
+    option.changed = true
+}
+const setupGridInputs = (option) => {
+    gridItemModes.forEach(mode => {
+        if (getGridInput(option, mode)) return
+        const input = new Utils.TextInput(option.extra.inputPlaceholder, true, false, false)
+        input.onGuiKey((text) => {
+            input.text = option.extra.uppercase ? text.toUpperCase() : text
+        })
+        input.onEnter((text) => {
+            tryAddGridItem(option, mode)
+        })
+        Variables.inputs[`${option.varname}-${mode}`] = input
+    })
+}
+const toggleGridEditor = (option, rowKey) => {
+    gridItemModes.forEach(mode => {
+        const input = getGridInput(option, mode)
+        input.callOnExit()
+        clearGridInput(input)
+    })
+    option.openRowKey = option.openRowKey == rowKey ? null : rowKey
+}
+
+const getGridEditorLayout = (option, row, y, width) => {
+    const rowValue = option.value[row.key]
+    const rightX = width - gridEditorPadding
+    const sections = []
+    let sectionY = y + gridEditorPadding
+    gridItemModes.forEach(mode => {
+        const inputY = sectionY + gridEditorHeaderHeight
+        const items = []
+        let itemX = gridEditorPadding
+        let itemY = inputY + gridRowHeight + 1
+        rowValue[mode].forEach(item => {
+            const itemWidth = Math.min(rightX - gridEditorPadding, getChipWidth(item) + 10)
+            if (itemX > gridEditorPadding && itemX + itemWidth > rightX) {
+                itemX = gridEditorPadding
+                itemY += gridRowHeight
+            }
+            items.push({ item: item, x: itemX, y: itemY, width: itemWidth })
+            itemX += itemWidth + gridGap
+        })
+        sections.push({
+            mode: mode,
+            headerY: sectionY,
+            inputY: inputY,
+            items: items,
+        })
+        sectionY = (items.length > 0 ? itemY : inputY) + gridRowHeight + 3
+    })
+    return {
+        row: row,
+        y: y,
+        height: sectionY - 7 + gridEditorPadding - y,
+        sections: sections,
+    }
+}
+
+export const getSelectionGridLayout = (option, width, config) => {
+    const layout = {
+        width: width,
+        height: 0,
+        rows: [],
+        editor: null,
+        isCompact: isSelectionGridCompact(option),
+        isEnabled: isSelectionGridEnabled(option, config),
+    }
+    if (!layout.isEnabled) return layout
+
+    let nameWidth = 0
+    option.options.forEach(row => {
+        nameWidth = Math.max(nameWidth, Math.ceil(ZRenderLib.getStringWidth(row.name)))
+    })
+
+    let y = 0
+    const finishLine = (lineRows) => {
+        y += gridRowHeight
+        lineRows.forEach(row => {
+            if (row.key != option.openRowKey) return
+            layout.editor = getGridEditorLayout(option, row, y, width)
+            y += layout.editor.height + gridGap
+        })
+    }
+
+    if (layout.isCompact) {
+        const chipWidth = nameWidth + 8
+        const columnWidth = chipWidth + gridGap + gridCompactButtonWidth + gridGap * 3
+        const columnCount = Math.max(1, Math.floor((width + gridGap * 3) / columnWidth))
+        let lineRows = []
+        option.options.forEach((row, index) => {
+            const x = lineRows.length * columnWidth
+            layout.rows.push({
+                row: row,
+                y: y,
+                chips: [
+                    { choice: row.choices[0], label: row.name, x: x, y: y, width: chipWidth },
+                ],
+                buttonX: x + chipWidth + gridGap,
+                buttonWidth: gridCompactButtonWidth,
+            })
+            lineRows.push(row)
+            if (lineRows.length == columnCount || index == option.options.length - 1) {
+                finishLine(lineRows)
+                lineRows = []
+            }
+        })
+    } else {
+        const buttonWidth = getChipWidth("Items (00)")
+        const chipStartX = nameWidth + 8
+        const chipEndX = width - buttonWidth - gridGap * 2
+        option.options.forEach(row => {
+            const rowY = y
+            const chips = []
+            let chipX = chipStartX
+            row.choices.forEach(choice => {
+                const chipWidth = getChipWidth(choice.name)
+                if (chipX > chipStartX && chipX + chipWidth > chipEndX) {
+                    chipX = chipStartX
+                    y += gridRowHeight
+                }
+                chips.push({ choice: choice, label: choice.name, x: chipX, y: y, width: chipWidth })
+                chipX += chipWidth + gridGap
+            })
+            layout.rows.push({
+                row: row,
+                y: rowY,
+                chips: chips,
+                buttonX: width - buttonWidth,
+                buttonWidth: buttonWidth,
+            })
+            finishLine([row])
+        })
+    }
+    layout.height = y
+    return layout
+}
+
+export const drawSelectionGrid = (drawContext, mx, my, x, headerY, y, option, layout, config, drawTooltip) => {
+    const colors = Variables.globalColors
+    const textShadow = Variables.globalConfig.globalTextShadow
+    x = Math.round(x)
+    y = Math.round(y)
+    headerY = Math.round(headerY)
+
+    setupGridInputs(option)
+
+    const drawChip = (chipX, chipY, width, label, isLit, isEnabled, clickID, tooltipText) => {
+        const isHovered = Utils.isMouseover(mx, my, chipX, chipY, width, gridChipHeight)
+        if (isHovered && tooltipText) {
+            const tooltipWidth = Math.ceil(ZRenderLib.getStringWidth(tooltipText)) + 10
+            drawTooltip({
+                line: tooltipText,
+                x: Math.min(chipX, x + layout.width - tooltipWidth),
+                y: chipY - 10,
+            })
+        }
+
+        let chipColor = isLit ? colors.primary : colors.dark
+        let textColor = isLit ? colors.text : colors.secondaryText
+        if (!isEnabled) {
+            chipColor = colors.secondary
+            textColor = colors.bright
+        } else if (isHovered) {
+            chipColor = colors.light
+            textColor = colors.text
+        }
+        const outlineColor = isLit && !isEnabled ? colors.primary : colors.tertiary
+        ZRenderLib.drawRoundedRect(drawContext, chipX - insetSpacing, chipY - insetSpacing, width + doubleInsetSpacing, gridChipHeight + doubleInsetSpacing, 4, outlineColor)
+        ZRenderLib.drawRoundedRect(drawContext, chipX, chipY, width, gridChipHeight, 3, chipColor)
+        const textX = chipX + Math.floor((width - ZRenderLib.getStringWidth(label)) / 2)
+        ZRenderLib.drawGUIString(drawContext, label, textX, chipY + 2, textColor, 1, false, textShadow, 512)
+        return isEnabled && isHovered && Utils.isElementClicked(`${option.varname}-${clickID}`)
+    }
+
+    const headerRightX = x + layout.width
+    let resetRightX = headerRightX
+    if (option.extra.toggleVarname) {
+        const toggleOption = config.data.allOptions[option.extra.toggleVarname]
+        const switchX = headerRightX - gridSwitchWidth
+        const switchY = headerY + 1
+        if (!toggleOption.time) {
+            toggleOption.time = Date.now()
+            toggleOption.progress = gridSwitchWidth - 12
+        }
+        _drawSwitch(drawContext, switchX, switchY, gridSwitchWidth, gridSwitchHeight, toggleOption.value, toggleOption.progress, toggleOption.time)
+        if (Utils.isMouseover(mx, my, switchX, switchY - 1, gridSwitchWidth, gridSwitchHeight + 2) && Utils.isElementClicked(`${option.varname}-toggle`)) {
+            config.SetOptionValue(option.extra.toggleVarname, !toggleOption.value)
+        }
+        resetRightX = switchX - gridGap * 2
+    }
+    if (!layout.isEnabled) {
+        gridItemModes.forEach(mode => {
+            getGridInput(option, mode).callOnExit()
+        })
+        return
+    }
+    const resetWidth = getChipWidth(gridResetLabel)
+    if (option.canReset && drawChip(resetRightX - resetWidth, headerY, resetWidth, gridResetLabel, false, true, "reset", null)) {
+        config.ResetOption(option)
+    }
+
+    layout.rows.forEach(rowLayout => {
+        const row = rowLayout.row
+        const rowValue = option.value[row.key]
+        const rowY = y + rowLayout.y
+        if (!layout.isCompact) {
+            ZRenderLib.drawGUIString(drawContext, row.name, x, rowY + 2, colors.text, 1, false, textShadow, 512)
+        }
+
+        rowLayout.chips.forEach(chip => {
+            const choice = chip.choice
+            const isSelected = rowValue.selected.includes(choice.key)
+            const isAvailable = config.checkDependencies(choice.requires)
+            const tooltipText = isAvailable ? null : choice.requiresText
+            if (!drawChip(x + chip.x, y + chip.y, chip.width, chip.label, isSelected, isAvailable, `${row.key}-${choice.key}`, tooltipText)) return
+            if (isSelected) {
+                rowValue.selected.splice(rowValue.selected.indexOf(choice.key), 1)
+            } else {
+                rowValue.selected.push(choice.key)
+            }
+            option.changed = true
+        })
+
+        const isOpen = option.openRowKey == row.key
+        const itemsTooltip = isOpen ? null : option.extra.itemsTooltip
+        if (drawChip(x + rowLayout.buttonX, rowY, rowLayout.buttonWidth, getGridItemsLabel(rowValue, layout.isCompact), isOpen, true, `${row.key}-items`, itemsTooltip)) {
+            toggleGridEditor(option, row.key)
+        }
+    })
+
+    const editor = layout.editor
+    if (!editor) return
+
+    const rowKey = editor.row.key
+    const editorX = x + gridEditorPadding
+    const addWidth = getChipWidth(gridAddLabel)
+    const addX = x + layout.width - gridEditorPadding - addWidth
+    const inputWidth = addX - gridGap - 1 - editorX
+    Utils.drawRoundOutline(drawContext, x, y + editor.y, layout.width, editor.height, colors.primary, colors.secondary, 4)
+
+    editor.sections.forEach(section => {
+        const mode = section.mode
+        const input = getGridInput(option, mode)
+        const inputY = y + section.inputY
+        const headerText = mode == "always" ? `§a${option.extra.alwaysLabel}` : `§c${option.extra.neverLabel}`
+        ZRenderLib.drawGUIString(drawContext, headerText, editorX, y + section.headerY, colors.text, 1, false, textShadow, 512)
+
+        if (drawChip(addX, inputY, addWidth, gridAddLabel, true, true, `${rowKey}-${mode}-add`, null)) {
+            tryAddGridItem(option, mode)
+        }
+
+        const isInputHovered = Utils.isMouseover(mx, my, editorX, inputY, inputWidth, gridChipHeight)
+        if (input.isActive) {
+            if (Utils.isLeftMouseButtonClicked(true) && !isInputHovered) {
+                input.callOnExit()
+            }
+        } else if (isInputHovered && Utils.isElementClicked(`${option.varname}-${mode}-input`)) {
+            input.isActive = true
+        }
+        ZRenderLib.drawRoundedRect(drawContext, editorX - insetSpacing, inputY - insetSpacing, inputWidth + doubleInsetSpacing, gridChipHeight + doubleInsetSpacing, 4, colors.primary)
+        ZRenderLib.drawRoundedRect(drawContext, editorX, inputY, inputWidth, gridChipHeight, 3, colors.dark)
+        input.draw(drawContext, editorX + 2, inputY, inputWidth - 2, 10)
+
+        section.items.forEach(itemLayout => {
+            const item = itemLayout.item
+            const itemX = x + itemLayout.x
+            const itemY = y + itemLayout.y
+            const removeX = itemX + itemLayout.width - 12
+            const isRemoveHovered = Utils.isMouseover(mx, my, removeX, itemY, 12, gridChipHeight)
+
+            ZRenderLib.drawRoundedRect(drawContext, itemX - insetSpacing, itemY - insetSpacing, itemLayout.width + doubleInsetSpacing, gridChipHeight + doubleInsetSpacing, 4, colors.tertiary)
+            ZRenderLib.drawRoundedRect(drawContext, itemX, itemY, itemLayout.width, gridChipHeight, 3, colors.dark)
+            ZRenderLib.drawGUIString(drawContext, item, itemX + 4, itemY + 2, colors.text, 1, false, textShadow, 512)
+            ZRenderLib.drawGUIString(drawContext, "⤬", removeX + 2, itemY + 2, isRemoveHovered ? ZRenderLib.YELLOW : colors.text, 1, false, textShadow, 512)
+
+            if (isRemoveHovered && Utils.isElementClicked(`${option.varname}-${rowKey}-${mode}-remove-${item}`)) {
+                removeGridItem(option.value[rowKey], item)
+                option.changed = true
+            }
+        })
+    })
 }

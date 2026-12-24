@@ -347,11 +347,17 @@ export class ZConfigSettings {
                     Object.entries(subCategory["elements"]).forEach(([elementVarName, element]) => {
                         const elementName = GetElementName(element)
                         const elementDescription = GetElementDescription(element)
+                        let rowNames = ""
+                        if (element.type == "selectionGrid") {
+                            element.options.forEach(row => {
+                                rowNames += ` ${row.name}`
+                            })
+                        }
                         index.push({
                             moduleName: this.moduleName,
                             key: elementVarName,
                             item: element,
-                            searchText: (elementName + ' ' + elementDescription).toLowerCase(),
+                            searchText: (elementName + ' ' + elementDescription + rowNames).toLowerCase(),
                         })
                     })
                 })
@@ -1081,7 +1087,10 @@ export class ZConfigSettings {
 
                     // Update setting height
                     let y = titleHeight + paddingY + i * 12 + contentScroll
-                    let lines = Utils.splitIntoLines(GetElementDescription(option), descMaxWidth)
+                    let isSelectionGrid = option.type == "selectionGrid"
+                    let descriptionWidth = isSelectionGrid ? descMaxWidth - Elements.getSelectionGridHeaderWidth() : descMaxWidth
+                    let lines = Utils.splitIntoLines(GetElementDescription(option), descriptionWidth)
+                    let gridLayout = null
                     let extraLines = 0
                     let k = 0 // offsets other options
                     let lineOffset = 0 // makes the current option box larger
@@ -1131,6 +1140,10 @@ export class ZConfigSettings {
                             lineOffset += 16
                             k += 1.35
                         }
+                    } else if (isSelectionGrid) {
+                        gridLayout = Elements.getSelectionGridLayout(option, Math.floor(boxWidth - 16), this)
+                        lineOffset += gridLayout.isEnabled ? gridLayout.height - 19 : -19
+                        k += lineOffset / 12
                     }
 
                     let totalLines = lines.length + extraLines
@@ -1150,7 +1163,7 @@ export class ZConfigSettings {
                         mouseOver = Utils.isMouseover(mx, my, rX, y, boxWidth, boxHeight)
                         if (option.type != "markdown") {
                             // Draw Hover outline
-                            if (mouseOver) {
+                            if (mouseOver && !isSelectionGrid) {
                                 if (outlineOptions) {
                                     ZRenderLib.drawRoundedRect(drawContext, rX, y, boxWidth, boxHeight, 3, cTransparent)
                                 } else {
@@ -1179,7 +1192,7 @@ export class ZConfigSettings {
                     i += k
 
                     // Draw reset button
-                    if (option.canReset && inViewport) {
+                    if (option.canReset && inViewport && !isSelectionGrid) {
                         let resetColor = null
                         let resetBoxWidth = 48
                         let resetBoxHeight = 20
@@ -1251,7 +1264,9 @@ export class ZConfigSettings {
                                 if (option.extra.editable) {
                                     listSizeOffset = 1
                                 }
-                                Elements.drawUnorderedList(drawContext, mx, my, rX + 6, rrY - 7 - (Math.max(option.extra.minimumHeight, unorderedCombinedSize) + listSizeOffset) * 12, boxWidth - 8, option, mouseOver)
+                                Elements.drawUnorderedList(drawContext, mx, my, rX + 6, rrY - 7 - (Math.max(option.extra.minimumHeight, unorderedCombinedSize) + listSizeOffset) * 12, boxWidth - 8, option, mouseOver, (tt) => {
+                                    tooltip = tt
+                                })
                             }
                             break
                         case "dropdown":
@@ -1311,6 +1326,13 @@ export class ZConfigSettings {
                         case "hud":
                             if (inViewport) {
                                 Elements.drawHud(drawContext, mx, my, rX - 1, rrY - 4, boxWidth, option, mouseOver, this)
+                            }
+                            break
+                        case "selectionGrid":
+                            if (inViewport) {
+                                Elements.drawSelectionGrid(drawContext, mx, my, rX + 8, y + 9, y + 13 + lines.length * 12, option, gridLayout, this, (tt) => {
+                                    tooltip = tt
+                                })
                             }
                             break
                         case "markdown":
@@ -1731,6 +1753,7 @@ export class ZConfigSettings {
                 editable: data.editable ?? true,
                 minimumHeight: data.minimumHeight ?? 4,
                 notes: data.notes ?? false,
+                uppercase: data.uppercase ?? false,
             }
         }
         if (data.extra.notes && !data.extraPersistent) {
@@ -1743,6 +1766,12 @@ export class ZConfigSettings {
         const option = this.data.persistent[varname]
         if (!option || option.type != "unorderedList") return null
         return Elements.getUnorderedListNote(option, value)
+    }
+    replaceListValue(varname, value, newValue) {
+        const option = this.data.persistent[varname]
+        if (!option || option.type != "unorderedList") return
+        Elements.replaceUnorderedListValue(option, value, newValue)
+        this.data.save()
     }
     addCustomList(data) {
         this.addUnorderedList(data)
@@ -1768,6 +1797,46 @@ export class ZConfigSettings {
     }
     addMultiCheckBox(data) {
         this.addCheckbox(data)
+        return this
+    }
+    addSelectionGrid(data) {
+        data.type = "selectionGrid"
+        if (!data.options) {
+            throw new Error("Selection grid cannot be initialized without options")
+        }
+        data.placeholder = {}
+        data.options.forEach(row => {
+            data.placeholder[row.key] = {
+                selected: [...(row.selected || [])],
+                always: [],
+                never: [],
+            }
+        })
+        data.value = {
+            ...JSON.parse(JSON.stringify(data.placeholder)),
+            ...(data.value || {}),
+        }
+        if (!data.extra) {
+            data.extra = {
+                toggleVarname: data.toggleVarname ?? null,
+                alwaysLabel: data.alwaysLabel ?? "Whitelist",
+                neverLabel: data.neverLabel ?? "Blacklist",
+                itemsTooltip: data.itemsTooltip ?? null,
+                inputPlaceholder: data.inputPlaceholder ?? "Type here...",
+                uppercase: data.uppercase ?? false,
+                formatItem: data.formatItem ?? null,
+            }
+        }
+
+        const persisted = this.data.persistent[data.varname]
+        if (persisted && persisted.type == data.type && persisted.value) {
+            persisted.value = {
+                ...JSON.parse(JSON.stringify(data.placeholder)),
+                ...persisted.value,
+            }
+        }
+
+        this._addOption(data)
         return this
     }
     addHud(data) {

@@ -1228,11 +1228,11 @@ export class KeybindInput {
             }),
             register("guiMouseClick", (mx, my, mb, _, event) => {
                 if (!this.isActive) return
-                if (mb == ZKeys.getKeyCode("LEFT_MOUSE") + 100) return
+                if (mb == ZKeys.getKeyCode("LEFT_MOUSE") + ZKeys.MOUSE_KEY_OFFSET) return
 
                 this.clearModifierDelay()
                 this.pendingModifierKey = null
-                this.keyCode = mb - 100
+                this.keyCode = mb - ZKeys.MOUSE_KEY_OFFSET
                 this.keyName = ZKeys.getKeyName(this.keyCode)
                 this.isMouseKey = true
                 this.modifiers = {

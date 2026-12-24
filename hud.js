@@ -81,7 +81,7 @@ export const setEditorOpenCheck = (check) => {
     isEditorOpen = check
 }
 
-export const isLeftMouseButton = (button) => button == ZKeys.getKeyCode("LEFT_MOUSE") + 100
+export const isLeftMouseButton = (button) => button == ZKeys.getKeyCode("LEFT_MOUSE") + ZKeys.MOUSE_KEY_OFFSET
 
 export const getColors = () => Variables.globalColors ?? Variables.colorPresets.Default
 

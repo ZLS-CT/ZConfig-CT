@@ -221,6 +221,34 @@ const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigEx
             ChatLib.chat(`${option.varname} | Unorderable list changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}`)
         },
     })
+    .addSelectionGrid({
+        varname: "simpleSelectionGrid",
+        group: "Debug",
+        category: "Examples",
+        subcategory: "Selection Grid",
+        name: "Selection Grid",
+        description: "Shows the user rows of choices, with a list of items to always or never include for each row.",
+        toggleVarname: "simpleToggle1",
+        options: [
+            {
+                key: "firstRow",
+                name: "First Row",
+                choices: [
+                    { key: "one", name: "One" },
+                    { key: "two", name: "Two" },
+                ],
+                selected: ["one"],
+            },
+            {
+                key: "secondRow",
+                name: "Second Row",
+                choices: [
+                    { key: "one", name: "One" },
+                    { key: "two", name: "Two" },
+                ],
+            },
+        ],
+    })
     .addUnorderedList({
         varname: "simpleUnorderedList2",
         group: "Debug",

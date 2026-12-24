@@ -16,25 +16,30 @@ const LABEL_HEIGHT = 10
 const SCREEN_GUIDE_COLOR = [255, 255, 255, 150]
 const LANDMARK_COLOR = [255, 255, 255, 40]
 const KEY = {
-    ESCAPE: 256,
-    TAB: 258,
-    DELETE: 261,
-    RIGHT: 262,
-    LEFT: 263,
-    DOWN: 264,
-    UP: 265,
-    M: 77,
-    R: 82,
-    Y: 89,
-    Z: 90,
+    ESCAPE: ZKeys.getKeyCode("KEY_ESCAPE"),
+    TAB: ZKeys.getKeyCode("KEY_TAB"),
+    DELETE: ZKeys.getKeyCode("KEY_DELETE"),
+    RIGHT: ZKeys.getKeyCode("KEY_RIGHT"),
+    LEFT: ZKeys.getKeyCode("KEY_LEFT"),
+    DOWN: ZKeys.getKeyCode("KEY_DOWN"),
+    UP: ZKeys.getKeyCode("KEY_UP"),
+    M: ZKeys.getKeyCode("KEY_M"),
+    R: ZKeys.getKeyCode("KEY_R"),
+    Y: ZKeys.getKeyCode("KEY_Y"),
+    Z: ZKeys.getKeyCode("KEY_Z"),
 }
 const HINT = "Scale: Scroll | Nudge: Arrows | No Snapping: Hold Ctrl"
 const SCALE_INPUT_KEYS = {
-    BACKSPACE: 259,
-    ENTER: 257,
-    NUMPAD_ENTER: 335,
-    PERIOD: 46,
-    NUMPAD_DECIMAL: 330,
+    BACKSPACE: ZKeys.getKeyCode("KEY_BACKSPACE"),
+    ENTER: ZKeys.getKeyCode("KEY_ENTER"),
+    NUMPAD_ENTER: ZKeys.getKeyCode("KEY_NUMPADENTER"),
+    PERIOD: ZKeys.getKeyCode("KEY_PERIOD"),
+    NUMPAD_DECIMAL: ZKeys.getKeyCode("KEY_DECIMAL"),
+}
+const SCALE_INPUT_DIGITS = {}
+for (let i = 0; i <= 9; i++) {
+    SCALE_INPUT_DIGITS[ZKeys.getKeyCode(`KEY_${i}`)] = `${i}`
+    SCALE_INPUT_DIGITS[ZKeys.getKeyCode(`KEY_NUMPAD${i}`)] = `${i}`
 }
 const SCALE_INPUT_MAX_LENGTH = 5
 
@@ -165,13 +170,7 @@ const typeScaleInput = (keyCode) => {
         input.text = input.text.slice(0, -1)
         return
     }
-    let character = null
-    if (keyCode >= 48 && keyCode <= 57) {
-        character = `${keyCode - 48}`
-    }
-    if (keyCode >= 320 && keyCode <= 329) {
-        character = `${keyCode - 320}`
-    }
+    let character = SCALE_INPUT_DIGITS[keyCode]
     if ((keyCode == SCALE_INPUT_KEYS.PERIOD || keyCode == SCALE_INPUT_KEYS.NUMPAD_DECIMAL) && !input.text.includes(".")) {
         character = "."
     }
@@ -195,27 +194,16 @@ const resetHuds = (huds) => {
 const click = () => PlaySound("minecraft:ui.button.click", 1, 1)
 
 const getScoreboardRect = (screenWidth, screenHeight) => {
-    const objective = Scoreboard.getSidebar()
-    if (!objective) return null
+    if (!Scoreboard.getSidebar()) return null
     const lines = Scoreboard.getLines(true)
     const count = Math.min(15, lines.size())
     if (count == 0) return null
-    let objectiveFormat = null
-    try {
-        objectiveFormat = objective.numberFormat()
-    } catch (e) { }
     const separatorWidth = Hud.textWidth(": ")
     let maxWidth = ZRenderLib.getStringWidth(Scoreboard.getTitle().getFormattedText())
     for (let i = 0; i < count; i++) {
         let score = lines.get(i)
         let nameWidth = ZRenderLib.getStringWidth(score.getName().getFormattedText())
-        let format = score.getNumberFormat() ?? objectiveFormat
-        let scoreWidth = 0
-        if (format == null) {
-            scoreWidth = ZRenderLib.getStringWidth(`${score.getScore()}`)
-        } else if (format.getClass().getSimpleName() != "BlankFormat") {
-            scoreWidth = ZRenderLib.getStringWidth(format.format(score.getScore()).getString())
-        }
+        let scoreWidth = ZRenderLib.getStringWidth(score.getFormattedScore())
         maxWidth = Math.max(maxWidth, nameWidth + (scoreWidth > 0 ? separatorWidth + scoreWidth : 0))
     }
     const bodyHeight = count * 9
