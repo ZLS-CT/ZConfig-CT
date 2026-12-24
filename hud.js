@@ -453,10 +453,18 @@ register("RenderHudOverlay", (drawContext) => {
         }
     }
     layoutHuds(items, screenSize.width, screenSize.height, guiScale)
+    let hoveredHud = null
+    if (inChat) {
+        items.forEach(item => {
+            if (contains(item.hud.rect, mouseX, mouseY)) {
+                hoveredHud = item.hud
+            }
+        })
+    }
     for (let i = 0; i < items.length; i++) {
         let hud = items[i].hud
         let rect = hud.rect
-        let hovered = inChat && contains(rect, mouseX, mouseY)
+        let hovered = hud == hoveredHud
         if (rect.minimized) {
             drawMinimized(drawContext, hud, rect, hovered, hovered)
         } else {
@@ -472,16 +480,31 @@ register("RenderHudOverlay", (drawContext) => {
     }
 })
 
-register("guiMouseClick", (mouseX, mouseY, button, pressed, screen, event) => {
-    if (!pressed || !isLeftMouseButton(button) || chatTargets.length == 0 || !Client.isInChat()) return
+const getChatTarget = (mouseX, mouseY) => {
     for (let i = chatTargets.length - 1; i >= 0; i--) {
         let hud = chatTargets[i]
         let target = hud.rect.minimized ? hud.rect : hud.minimizeButton()
-        if (!contains(target, mouseX, mouseY)) continue
+        if (contains(target, mouseX, mouseY)) return hud
+        if (contains(hud.rect, mouseX, mouseY)) return null
+    }
+    return null
+}
+
+let pressedChatHud = null
+register("guiMouseClick", (mouseX, mouseY, button, pressed, screen, event) => {
+    if (!isLeftMouseButton(button) || !Client.isInChat()) return
+    const hud = getChatTarget(mouseX, mouseY)
+    if (pressed) {
+        pressedChatHud = hud
+        if (hud) {
+            cancel(event)
+        }
+        return
+    }
+    if (hud && hud == pressedChatHud) {
         hud.state.minimized = !hud.state.minimized
         hud.config.data.save()
         PlaySound("minecraft:ui.button.click", 1, 1)
-        cancel(event)
-        return
     }
+    pressedChatHud = null
 })

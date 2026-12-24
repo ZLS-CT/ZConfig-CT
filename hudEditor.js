@@ -47,6 +47,8 @@ const editor = {
     guides: [],
     entries: [],
     controls: [],
+    panels: [],
+    pressedControlID: null,
     undo: [],
     redo: [],
     lastEdit: null,
@@ -523,8 +525,8 @@ const closeEditor = () => {
     }
 }
 
-const addControl = (x, y, width, height, onPress) => {
-    const control = { x, y, width, height, onPress }
+const addControl = (x, y, width, height, onPress, clickID = null) => {
+    const control = { x, y, width, height, onPress, clickID }
     editor.controls.push(control)
     return control
 }
@@ -532,7 +534,7 @@ const addControl = (x, y, width, height, onPress) => {
 const drawButton = (drawContext, x, y, label, mouseX, mouseY, onPress, active = false) => {
     const colors = Hud.getColors()
     const width = Hud.textWidth(label) + 8
-    const control = addControl(x, y, width, BAR_HEIGHT - 4, onPress)
+    const control = addControl(x, y, width, BAR_HEIGHT - 4, onPress, `button-${label}`)
     const hovered = Hud.contains(control, mouseX, mouseY)
     ZRenderLib.drawRoundedRect(drawContext, x, y, width, BAR_HEIGHT - 4, 3, hovered ? colors.light : active ? colors.primary : colors.dark)
     ZRenderLib.drawGUIString(drawContext, label, x + 4, y + 2, hovered ? ZRenderLib.YELLOW : colors.text, 1, false, Hud.textShadow(), 512)
@@ -547,8 +549,9 @@ const buttonsWidth = (buttons) => {
     return width
 }
 
-const drawPanelFrame = (drawContext, x, y, width, height) => {
+const drawPanelFrame = (drawContext, x, y, width, height, onPress) => {
     const colors = Hud.getColors()
+    editor.panels.push(addControl(x, y, width, height, onPress))
     ZRenderLib.drawRoundedRect(drawContext, x - 1, y - 1, width + 2, height + 2, 5, colors.primary)
     ZRenderLib.drawRoundedRect(drawContext, x, y, width, height, 4, colors.secondary)
 }
@@ -590,7 +593,9 @@ const createGlobalPanel = (mouseX, mouseY) => {
         global: true,
         draw: (drawContext, x, y) => {
             const colors = Hud.getColors()
-            drawPanelFrame(drawContext, x, y, width, BAR_HEIGHT)
+            drawPanelFrame(drawContext, x, y, width, BAR_HEIGHT, () => {
+                editor.menuOpen = false
+            })
             ZRenderLib.drawGUIString(drawContext, title, x + 8, y + 4, colors.text, 1, false, Hud.textShadow(), 512)
             drawButtonRow(drawContext, buttons, x + 8 + titleWidth + 8, y + 2, mouseX, mouseY)
         },
@@ -627,7 +632,9 @@ const createToolbarPanel = (entry, mouseX, mouseY) => {
         height: BAR_HEIGHT,
         draw: (drawContext, x, y) => {
             const colors = Hud.getColors()
-            drawPanelFrame(drawContext, x, y, width, BAR_HEIGHT)
+            drawPanelFrame(drawContext, x, y, width, BAR_HEIGHT, () => {
+                editor.menuOpen = false
+            })
             ZRenderLib.drawGUIString(drawContext, title, x + 8, y + 4, colors.text, 1, false, Hud.textShadow(), 512)
 
             const sliderX = x + 8 + titleWidth + 10
@@ -649,7 +656,7 @@ const createToolbarPanel = (entry, mouseX, mouseY) => {
                 if (!editing) {
                     startScaleInput(hud)
                 }
-            })
+            }, "scaleBox")
             box.scaleBox = true
             const boxHovered = Hud.contains(box, mouseX, mouseY)
             ZRenderLib.drawRoundedRect(drawContext, boxX, y + 2, scaleWidth, BAR_HEIGHT - 4, 3, editing ? colors.light : boxHovered ? colors.tertiary : colors.dark)
@@ -699,8 +706,7 @@ const drawDisplaysMenu = (drawContext, anchor, mouseX, mouseY) => {
     const height = rows.length * MENU_ROW_HEIGHT + 6
     const x = Math.floor(Math.min(Math.max(anchor.x + (anchor.width - width) / 2, SCREEN_MARGIN), editor.screenWidth - width - SCREEN_MARGIN))
     const y = anchor.y - height - 3
-    addControl(x, y, width, height, () => { })
-    drawPanelFrame(drawContext, x, y, width, height)
+    drawPanelFrame(drawContext, x, y, width, height, () => { })
     rows.forEach((row, index) => {
         const rowY = y + 3 + index * MENU_ROW_HEIGHT
         const rowRect = { x: x + 2, y: rowY, width: width - 4, height: MENU_ROW_HEIGHT }
@@ -709,7 +715,7 @@ const drawDisplaysMenu = (drawContext, anchor, mouseX, mouseY) => {
             addControl(rowRect.x, rowRect.y, rowRect.width, rowRect.height, () => {
                 click()
                 setFeature(row.hud, !row.on)
-            })
+            }, `display-${row.hud.id}`)
         }
         if (hovered) {
             ZRenderLib.drawRoundedRect(drawContext, rowRect.x, rowRect.y, rowRect.width, rowRect.height, 2, colors.dark)
@@ -747,6 +753,7 @@ const overlapArea = (a, b) => {
 }
 
 const drawPanels = (drawContext, selectedEntry, mouseX, mouseY) => {
+    editor.panels = []
     const gap = 4
     const panels = [createGlobalPanel(mouseX, mouseY), selectedEntry ? createToolbarPanel(selectedEntry, mouseX, mouseY) : createHintPanel()]
     let height = gap * (panels.length - 1)
@@ -868,7 +875,7 @@ const drawEntryControls = (drawContext, entry, mouseX, mouseY) => {
         addControl(expandButton.x, expandButton.y, expandButton.width, expandButton.height, () => {
             click()
             toggleMinimized(hud)
-        })
+        }, `minimize-${hud.id}`)
         Hud.drawIconButton(drawContext, expandButton, "expand", Hud.contains(expandButton, mouseX, mouseY))
     } else {
         const closeButton = hud.closeButton()
@@ -878,13 +885,13 @@ const drawEntryControls = (drawContext, entry, mouseX, mouseY) => {
             addControl(closeButton.x, closeButton.y, closeButton.width, closeButton.height, () => {
                 click()
                 disableDisplay(hud)
-            })
+            }, `close-${hud.id}`)
             Hud.drawIconButton(drawContext, closeButton, "close", Hud.contains(closeButton, mouseX, mouseY))
         }
         addControl(minimizeButton.x, minimizeButton.y, minimizeButton.width, minimizeButton.height, () => {
             click()
             toggleMinimized(hud)
-        })
+        }, `minimize-${hud.id}`)
         Hud.drawIconButton(drawContext, minimizeButton, "minimize", Hud.contains(minimizeButton, mouseX, mouseY))
     }
 
@@ -896,7 +903,26 @@ const drawEntryControls = (drawContext, entry, mouseX, mouseY) => {
     ZRenderLib.drawRect(drawContext, handle.x, handle.y, handle.width, handle.height, handleHovered ? ZRenderLib.YELLOW : colors.primary)
 }
 
+const controlAt = (mouseX, mouseY) => {
+    for (let i = editor.controls.length - 1; i >= 0; i--) {
+        if (Hud.contains(editor.controls[i], mouseX, mouseY)) return editor.controls[i]
+    }
+    return null
+}
+
+const releasePressedControl = (mouseX, mouseY) => {
+    const control = controlAt(mouseX, mouseY)
+    const pressedControlID = editor.pressedControlID
+    editor.pressedControlID = null
+    if (control && control.clickID == pressedControlID) {
+        control.onPress(mouseX, mouseY)
+    }
+}
+
 const entryAt = (mouseX, mouseY) => {
+    for (let i = 0; i < editor.panels.length; i++) {
+        if (Hud.contains(editor.panels[i], mouseX, mouseY)) return null
+    }
     for (let i = editor.entries.length - 1; i >= 0; i--) {
         let entry = editor.entries[i]
         if (Hud.contains(entry.rect, mouseX, mouseY)) return entry
@@ -919,6 +945,9 @@ gui.registerDraw((drawContext, mouseX, mouseY) => {
     editor.screenWidth = screenSize.width
     editor.screenHeight = screenSize.height
     editor.guiScale = ZRenderLib.getGUIScale()
+    if (editor.pressedControlID && !ZKeys.isLeftMouseButtonDown()) {
+        releasePressedControl(mouseX, mouseY)
+    }
     editor.controls = []
 
     if (editor.drag && !ZKeys.isLeftMouseButtonDown()) {
@@ -960,15 +989,13 @@ gui.registerDraw((drawContext, mouseX, mouseY) => {
 
 gui.registerClicked((mouseX, mouseY, button) => {
     if (!Hud.isLeftMouseButton(button) || editor.drag) return
-    let pressed = null
-    for (let i = editor.controls.length - 1; i >= 0; i--) {
-        if (Hud.contains(editor.controls[i], mouseX, mouseY)) {
-            pressed = editor.controls[i]
-            break
-        }
-    }
+    const pressed = controlAt(mouseX, mouseY)
     if (editor.scaleInput && !(pressed && pressed.scaleBox)) {
         commitScaleInput()
+    }
+    if (pressed && pressed.clickID) {
+        editor.pressedControlID = pressed.clickID
+        return
     }
     if (pressed) {
         pressed.onPress(mouseX, mouseY)
@@ -1079,6 +1106,8 @@ export const openEditor = (options = {}) => {
     editor.drag = null
     editor.guides = []
     editor.controls = []
+    editor.panels = []
+    editor.pressedControlID = null
     editor.undo = []
     editor.redo = []
     editor.lastEdit = null

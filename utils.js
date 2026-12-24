@@ -29,6 +29,33 @@ export const isLeftMouseButtonClicked = (stopClick = false, reset = false) => {
     return success
 }
 
+let pressedElementID = null
+let isPressReleased = false
+export const updatePressedElement = () => {
+    if (ZKeys.isLeftMouseButtonDown()) {
+        isPressReleased = false
+        return
+    }
+    if (isPressReleased) {
+        pressedElementID = null
+    }
+    isPressReleased = pressedElementID != null
+}
+export const clearPressedElement = () => {
+    pressedElementID = null
+    isPressReleased = false
+}
+export const isElementClicked = (elementID) => {
+    if (ZKeys.isLeftMouseButtonClicked()) {
+        pressedElementID = elementID
+        return false
+    }
+    if (!isPressReleased || pressedElementID != elementID) return false
+    clearPressedElement()
+    PlaySound("minecraft:ui.button.click", 1, 1)
+    return true
+}
+
 export const UpdateColorPickerHexCodeText = (option) => {
     if (!option.value) return
     const hexCode = GetColorPickerHexCode(option)
@@ -343,8 +370,7 @@ function applyInlineFormatting(drawContext, paragraph, x, y, mx, my, darkColor, 
         let linkX = x + getStringWidth(paragraph.slice(0, linkMatch.index))
 
         if (isMouseover(mx, my, linkX, y, getStringWidth(linkText), 10)) {
-            if (ZKeys.isLeftMouseButtonDown() && ZKeys.getShouldClickLeft()) {
-                ZKeys.setShouldClickLeft(false)
+            if (isElementClicked(`link-${linkUrl}`)) {
                 openUrl(linkUrl)
             }
         }
@@ -476,7 +502,15 @@ export const getLongest = (strArr) => {
     longestStringCache.set(key, longest)
     return longest
 }
+let hoverArea = null
+export const setHoverArea = (x, y, width, height) => {
+    hoverArea = { x: x, y: y, width: width, height: height }
+}
+export const clearHoverArea = () => {
+    hoverArea = null
+}
 export const isMouseover = (mx, my, x, y, w, h) => {
+    if (hoverArea && (mx < hoverArea.x || mx > hoverArea.x + hoverArea.width || my < hoverArea.y || my > hoverArea.y + hoverArea.height)) return false
     return mx > x && mx < x + w && my > y && my < y + h
 }
 export const drawHighlight = (drawContext, x, y, w, h) => {
@@ -581,12 +615,14 @@ export class TextInput {
     cursorTicks = 0
     cursorActive = true
     scrollOffset = 0
+    allSelected = false
 
     selectedTextColor = [255, 255, 85, 255]
     cursorColors = [
         [220, 220, 220, 255],
         [180, 180, 180, 255],
     ]
+    selectionColor = [60, 110, 200, 160]
     maxCursorTicks = 100
     constructor(placeholderText, useGlobalTextColor, number, password) {
         this.password = password
@@ -604,6 +640,11 @@ export class TextInput {
                         this.callOnExit()
                         break
                     case ZKeys.getKeyCode("KEY_BACKSPACE"):
+                        if (this.allSelected) {
+                            this.removeSelectedText()
+                            this.callOnGuiKey()
+                            break
+                        }
                         if (this.pointerIndex < this.text.length) {
                             this.text = this.text.slice(0, this.text.length - this.pointerIndex - 1) + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
                         }
@@ -615,6 +656,11 @@ export class TextInput {
                         this.callOnGuiKey()
                         break
                     case ZKeys.getKeyCode("KEY_DELETE"):
+                        if (this.allSelected) {
+                            this.removeSelectedText()
+                            this.callOnGuiKey()
+                            break
+                        }
                         if (this.pointerIndex > 0) {
                             this.text = this.text.slice(0, this.text.length - this.pointerIndex) + this.text.slice(this.text.length - this.pointerIndex + 1, this.text.length)
                             this.pointerIndex--
@@ -622,19 +668,54 @@ export class TextInput {
                         }
                         break
                     case ZKeys.getKeyCode("KEY_LEFT"):
+                        if (this.allSelected) {
+                            this.allSelected = false
+                            this.pointerIndex = this.text.length
+                            break
+                        }
                         if (this.pointerIndex < this.text.length) {
                             this.pointerIndex++
                         }
                         break
                     case ZKeys.getKeyCode("KEY_RIGHT"):
+                        if (this.allSelected) {
+                            this.allSelected = false
+                            break
+                        }
                         if (this.pointerIndex > 0) {
                             this.pointerIndex--
+                        }
+                        break
+                    case ZKeys.getKeyCode("KEY_A"):
+                        if (ZKeys.isCtrlDown()) {
+                            this.allSelected = this.text.length > 0
+                            this.pointerIndex = 0
+                            return
+                        }
+                        break
+                    case ZKeys.getKeyCode("KEY_C"):
+                        if (ZKeys.isCtrlDown()) {
+                            if (this.allSelected) {
+                                Client.copy(this.text)
+                            }
+                            return
+                        }
+                        break
+                    case ZKeys.getKeyCode("KEY_X"):
+                        if (ZKeys.isCtrlDown()) {
+                            if (this.allSelected) {
+                                Client.copy(this.text)
+                                this.removeSelectedText()
+                                this.callOnGuiKey()
+                            }
+                            return
                         }
                         break
                     case ZKeys.getKeyCode("KEY_V"):
                         if (ZKeys.isCtrlDown()) {
                             const copiedText = Client.paste()
                             if (copiedText) {
+                                this.removeSelectedText()
                                 this.text = this.text.slice(0, this.text.length - this.pointerIndex) + copiedText + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
                                 this.callOnGuiKey()
                             }
@@ -649,6 +730,7 @@ export class TextInput {
                 const cleanChar = ChatLib.removeFormatting(`${char ?? ""}`)
                 if (!number && !letters.includes(cleanChar.toLowerCase())) return
                 if (number && !numbers.includes(cleanChar)) return
+                this.removeSelectedText()
                 this.text = this.text.slice(0, this.text.length - this.pointerIndex) + ZKeys.getModifiedCharacter(char) + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
                 this.callOnGuiKey()
             }),
@@ -658,10 +740,19 @@ export class TextInput {
             }),
         ]
     }
+    removeSelectedText() {
+        if (!this.allSelected) return
+        this.text = ""
+        this.pointerIndex = 0
+        this.allSelected = false
+    }
     draw(drawContext, x, y, w, h, reservedRightWidth = 6) {
         const mx = Client.getMouseX()
         const my = Client.getMouseY()
         let text = this.text || ""
+        if (!this.isActive || isLeftMouseButtonClicked(true)) {
+            this.allSelected = false
+        }
         if (!this.isActive) {
             if (!this.text) {
                 text = this.placeholderText || ""
@@ -669,7 +760,7 @@ export class TextInput {
                 text = ("*").repeat(this.text.length)
             }
         }
-        const newColor = this.isActive || (mx > x - 2 && mx < x + w + 2 && my > y - 2 && my < y + h + 2) ? this.selectedTextColor : (this.useGlobalTextColor ? Variables.globalColors.text : this.rgba)
+        const newColor = this.isActive || isMouseover(mx, my, x - 2, y - 2, w + 4, h + 4) ? this.selectedTextColor : (this.useGlobalTextColor ? Variables.globalColors.text : this.rgba)
 
         const effectiveWidth = Math.max(0, w - reservedRightWidth)
         const cursorX = ZRenderLib.getStringWidth(text.slice(0, text.length - this.pointerIndex))
@@ -701,6 +792,9 @@ export class TextInput {
         const drawX = x + 2 - remainderWidth
 
         drawContext.enableScissor(x, y - 2, x + effectiveWidth, y + h + 4)
+        if (this.allSelected) {
+            ZRenderLib.drawRect(drawContext, drawX, y + 1, ZRenderLib.getStringWidth(visibleText), 10, this.selectionColor)
+        }
         ZRenderLib.drawGUIString(drawContext, visibleText, drawX, y + 2, newColor, 1, false, Variables.globalConfig.globalTextShadow, 2048)
 
         if (this.isActive) {

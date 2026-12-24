@@ -266,7 +266,6 @@ export class ZConfigSettings {
         if (this._layoutCache) return this._layoutCache
         const categoryPadding = 6
         const groupEntries = Object.entries(this.data.groups)
-        const totalGroupCount = groupEntries.length
         if (this.data.groupSorter) {
             groupEntries.sort((a, b) => this.data.groupSorter(a, b))
         }
@@ -318,7 +317,6 @@ export class ZConfigSettings {
             })
         }
         this._layoutCache = {
-            totalGroupCount,
             categoryWidth,
             groups,
             hudElements,
@@ -444,6 +442,7 @@ export class ZConfigSettings {
         this.autosave(autosaveIntervalMinutes)
 
         this.gui.registerOpened(() => {
+            Utils.clearPressedElement()
             currentOpenedGUI = this.gui
             if (this.restoreStateOnOpen) {
                 this.restoreStateOnOpen = false
@@ -547,6 +546,8 @@ export class ZConfigSettings {
 
         this.gui.registerDraw((drawContext, mx, my, ticks) => {
             let tooltip
+            Utils.clearHoverArea()
+            Utils.updatePressedElement()
             scroll.forEach(section => {
                 section.scroll += (section.buffer - section.scroll) * ((Date.now() - section.time) / 48)
                 section.buffer = Math.max(section.max * -1, Math.min(0, section.buffer))
@@ -573,8 +574,8 @@ export class ZConfigSettings {
             Variables.globalColors = colors
 
             const screenSize = ZRenderLib.getScreenSize()
-            let width = Variables.globalConfig.globalFullscreen ? screenSize.width : screenSize.width / 1.5
-            let height = Variables.globalConfig.globalFullscreen ? screenSize.height : screenSize.height / 1.5
+            let width = Variables.globalConfig.globalFullscreen ? screenSize.width : Math.round(screenSize.width / 1.5)
+            let height = Variables.globalConfig.globalFullscreen ? screenSize.height : Math.round(screenSize.height / 1.5)
 
             let titleHeight = 24
             let iconWidth = 0
@@ -585,8 +586,8 @@ export class ZConfigSettings {
                 height -= titleHeight + 1
                 width -= 2
             } else {
-                titleHeight = height / 2 - height / 4
-                iconWidth = width / 2 - width / 4
+                titleHeight = Math.round(height / 4)
+                iconWidth = Math.round(width / 4)
             }
 
             const categoryPadding = 6
@@ -668,7 +669,7 @@ export class ZConfigSettings {
                 let backButtonColor = colors.primary
                 if (Utils.isMouseover(mx, my, backButtonX - insetSpacing, backButtonY - insetSpacing, backButtonSize + doubleInsetSpacing, backButtonSize + doubleInsetSpacing)) {
                     backButtonColor = colors.bright
-                    if (Utils.isLeftMouseButtonClicked()) {
+                    if (Utils.isElementClicked("backButton")) {
                         this.lastOpenedGUI?.open()
                     }
                 }
@@ -684,10 +685,13 @@ export class ZConfigSettings {
 
             let searchbarColor = colors.darker
             let searchbarMouseOver = Utils.isMouseover(mx, my, searchBarX, searchBarY, searchBarWidth, searchBarHeight)
-            if (Utils.isLeftMouseButtonClicked(true)) {
-                searchBar.isActive = searchbarMouseOver
+            if (Utils.isLeftMouseButtonClicked(true) && !searchbarMouseOver) {
+                searchBar.isActive = false
             }
             if (searchbarMouseOver) {
+                if (Utils.isElementClicked("searchBar")) {
+                    searchBar.isActive = true
+                }
                 searchbarColor = colors.dark
             }
 
@@ -718,7 +722,7 @@ export class ZConfigSettings {
                 if (Utils.isMouseover(mx, my, sidebarButtonX - doubleInsetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth - sidebarButtonPaddingX + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing)) {
                     globalSettingsButtonColor = colors.light
                     globalSettingsButtonTextColor = ZRenderLib.YELLOW
-                    if (Utils.isLeftMouseButtonClicked()) {
+                    if (Utils.isElementClicked("globalSettingsButton")) {
                         Variables.globalConfig.lastOpenedGUI = this.gui
                         Variables.globalConfig.gui?.open()
                     }
@@ -744,7 +748,7 @@ export class ZConfigSettings {
                 if (Utils.isMouseover(mx, my, sidebarButtonX - doubleInsetSpacing, lastSidebarButtonY - insetSpacing, sidebarButtonWidth + doubleInsetSpacing + 1, sidebarButtonHeight + doubleInsetSpacing)) {
                     editHudButtonColor = colors.light
                     editHudButtonTextColor = ZRenderLib.YELLOW
-                    if (Utils.isLeftMouseButtonClicked()) {
+                    if (Utils.isElementClicked("editHudButton")) {
                         this.OpenHudEditor()
                         return
                     }
@@ -768,11 +772,10 @@ export class ZConfigSettings {
             if (sidebarScissorEnabled) {
                 ZRenderLib.enableScaledScissor(drawContext, sidebarScissorX, sidebarScissorY, sidebarScissorWidth, sidebarScissorHeight)
             }
+            Utils.setHoverArea(sidebarScissorX, sidebarScissorY, sidebarScissorWidth, sidebarScissorHeight)
 
             i = 0
             // Draw sidebar groups
-            const totalGroupCount = layout.totalGroupCount
-            let currentGroupCount = 0
             const sidebarScroll = scroll[1].scroll
             const sidebarBottomY = sidebarScissorY + sidebarScissorHeight
             const layoutGroups = layout.groups
@@ -802,8 +805,17 @@ export class ZConfigSettings {
                 }
                 if (visibleCats.length == 0) continue
 
-                currentGroupCount++
                 let rX = sidebarBaseX
+
+                // Draw group divider line
+                if (i > 0) {
+                    let divY = titleHeight + categoryPadding + (i - 0.5) * 16 + sidebarScroll + 1
+                    if (divY + 2 > sidebarScissorY && divY < sidebarBottomY) {
+                        ZRenderLib.drawRect(drawContext, rX + 2, divY, sidebarRowWidth - 4, 1, cBright)
+                        ZRenderLib.drawRect(drawContext, rX + 3, divY + 1, sidebarRowWidth - 4, 1, cDarker)
+                    }
+                }
+
                 let rY = titleHeight + categoryPadding + i * 16 + sidebarScroll
                 if (rY + 14 > sidebarScissorY && rY < sidebarBottomY) {
                     ZRenderLib.drawGUIString(drawContext, groupEntry.label, rX + 4, rY, cText, 1, false, textShadow, 512)
@@ -820,7 +832,7 @@ export class ZConfigSettings {
                         let mouseOver = Utils.isMouseover(mx, my, rrX, rrY, sidebarRowWidth, 14)
                         let hoverColor = null
                         if (mouseOver) {
-                            if (Utils.isLeftMouseButtonClicked()) {
+                            if (Utils.isElementClicked(`category-${groupEntry.label}-${catEntry.name}`)) {
                                 this.selectedCategory = [catEntry.name, catEntry.data]
                                 this.selectedOption = null
                                 this.selectedSettings = null
@@ -840,14 +852,6 @@ export class ZConfigSettings {
                     i++
                 }
 
-                // Draw group divider line
-                if (currentGroupCount < totalGroupCount) {
-                    let divY = titleHeight + categoryPadding + i * 16 + sidebarScroll + 1
-                    if (divY + 2 > sidebarScissorY && divY < sidebarBottomY) {
-                        ZRenderLib.drawRect(drawContext, rX + 2, divY, sidebarRowWidth - 4, 1, cBright)
-                        ZRenderLib.drawRect(drawContext, rX + 3, divY + 1, sidebarRowWidth - 4, 1, cDarker)
-                    }
-                }
                 i += 0.5
             }
             scroll[1].max = Math.max(0, (titleHeight + categoryPadding + (i - 1.5) * 16) - height)
@@ -884,6 +888,8 @@ export class ZConfigSettings {
             if (optionScissorEnabled) {
                 ZRenderLib.enableScaledScissor(drawContext, scissorX, scissorY, scissorWidth, scissorHeight)
             }
+            const visibleScrollBarWidth = scroll[0].max > 0 ? scrollBarWidth + 5 : 0
+            Utils.setHoverArea(scissorX, scissorY, scissorWidth - visibleScrollBarWidth, scissorHeight)
 
             function isRectInViewport(x, y, width, height) {
                 const x1 = x
@@ -1027,7 +1033,7 @@ export class ZConfigSettings {
                     let lineOffset = 0 // makes the current option box larger
                     let unorderedCombinedSize = 0
                     if (option.type == "color") {
-                        extraLines = 13
+                        extraLines = 5
                     } else if (option.type == "mccolor") {
                         extraLines = 1
                         lineOffset += 5
@@ -1126,7 +1132,7 @@ export class ZConfigSettings {
                         let resetBoxX = rX + boxWidth - resetBoxWidth - 1 - 4
                         let resetBoxY = y + boxHeight - resetBoxHeight - 0.5 - 4
 
-                        if (Utils.isMouseover(mx, my, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight)) {
+                        if (!option.hovered && Utils.isMouseover(mx, my, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight)) {
                             mouseOver = false
                             resetColor = cLight
                             let tooltipText = "Reset"
@@ -1137,7 +1143,7 @@ export class ZConfigSettings {
                                 y: resetBoxY - 8,
                             }
 
-                            if (Utils.isLeftMouseButtonClicked()) {
+                            if (Utils.isElementClicked(`${option.varname}-reset`)) {
                                 this.ResetOption(option)
                             }
                         } else {
@@ -1168,7 +1174,7 @@ export class ZConfigSettings {
                             break
                         case "color":
                             if (inViewport) {
-                                Elements.drawColor(drawContext, mx, my, rX + 7, rrY - 36, option, this, mouseOver)
+                                Elements.drawColor(drawContext, mx, my, rX + 7, rrY - 76, boxWidth - 12, option, this, mouseOver)
                             }
                             break
                         case "mccolor":
@@ -1281,6 +1287,7 @@ export class ZConfigSettings {
 
                 ZRenderLib.disableScissor(drawContext)
             }
+            Utils.clearHoverArea()
 
             i++
             scroll[0].max = Math.max(0, (i * 12) - (height + doubleInsetSpacing))
@@ -1332,6 +1339,10 @@ export class ZConfigSettings {
                     }
                 }
             })
+
+            if (ZKeys.isLeftMouseButtonDown()) {
+                ZKeys.setShouldClickLeft(false)
+            }
 
             // Draw current tooltip
             if (tooltip) {

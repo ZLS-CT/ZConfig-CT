@@ -34,7 +34,7 @@ export const drawSwitch = (drawContext, mx, my, x, y, option, mouseOver, onSetti
         option.progress = switchWidth - 12
     }
     _drawSwitch(drawContext, x, y, switchWidth, switchHeight, option.value, option.progress, option.time)
-    if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+    if (mouseOver && Utils.isElementClicked(`${option.varname}-switch`)) {
         option.value = !option.value
         option.time = Date.now()
         option.progress = 0
@@ -70,7 +70,7 @@ export const drawText = (drawContext, mx, my, x, y, width, option, settingsObjec
             Variables.inputs[option.varname].callOnExit()
         }
     } else {
-        if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+        if (mouseOver && Utils.isElementClicked(`${option.varname}-input`)) {
             Variables.inputs[option.varname].isActive = true
         }
     }
@@ -92,6 +92,7 @@ export const drawMcColor = (drawContext, mx, my, x, y, option, mouseOver) => {
     const tertiaryColor = Variables.globalColors.tertiary
     const textShadow = Variables.globalConfig.globalTextShadow
 
+    option.hovered = false
     const drawColorCell = (col, idx, yPos, valueIdx, stringOffset = 0) => {
         const xPos = x + idx * cellWidth
         const cellX = xPos - insetSpacing
@@ -103,13 +104,16 @@ export const drawMcColor = (drawContext, mx, my, x, y, option, mouseOver) => {
 
         // Handle interaction
         const isHover = Utils.isMouseover(mx, my, xPos, yPos, totalSize, totalSize)
+        if (isHover) {
+            option.hovered = true
+        }
         const text = isHover ? col : `§${col}${col}`
         const textX = xPos + 4 + stringOffset
         const textY = yPos + 3
 
         ZRenderLib.drawGUIString(drawContext, text, textX, textY, Variables.globalColors.text, 1, false, textShadow, 512)
 
-        if (isHover && Utils.isLeftMouseButtonClicked()) {
+        if (isHover && Utils.isElementClicked(`${option.varname}-${valueIdx}-${col}`)) {
             option.value[valueIdx] = option.value[valueIdx] == col ? "" : col
             option.changed = true
         }
@@ -124,28 +128,33 @@ export const drawMcColor = (drawContext, mx, my, x, y, option, mouseOver) => {
         drawColorCell(col, i, y + 17, 1, col == "l" ? 1.5 : 0),
     )
 }
-export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mouseOver) => {
-    y -= 128
+export const drawColor = (drawContext, mx, my, x, y, width, option, settingsObject, mouseOver) => {
+    const columnGap = 8
+    const minimumBarWidth = 64
+    const barWidth = Math.max(minimumBarWidth, Math.ceil((width - columnGap) / 2))
+    const colorAreaWidth = width - barWidth - columnGap
+    const colorAreaHeight = 76
+    const barX = x + colorAreaWidth + columnGap
+    const barHeight = 12
+    const barSpacing = barHeight + 6
+    const hueBarY = y
 
-    const hueBarX = x
-    const hueBarY = y - 4
-
-    // Draw hue bar (top bar)
-    ZRenderLib.drawRect(drawContext, hueBarX - 1, hueBarY - 1, 130, 14, Variables.globalColors.primary)
-    Utils.drawHueBar(drawContext, hueBarX, hueBarY, 128, 12)
+    // Draw hue bar
+    ZRenderLib.drawRect(drawContext, barX - 1, hueBarY - 1, barWidth + 2, barHeight + 2, Variables.globalColors.primary)
+    Utils.drawHueBar(drawContext, barX, hueBarY, barWidth, barHeight)
 
     // Draw hue bar cursor outline
-    Utils.drawOutline(drawContext, hueBarX - 1 + option.extraPersistent.hueSelection * 124, hueBarY - 2, 6, 15, ZRenderLib.BLACK)
-    Utils.drawOutline(drawContext, hueBarX + option.extraPersistent.hueSelection * 124, hueBarY - 1, 4, 13, ZRenderLib.WHITE)
+    Utils.drawOutline(drawContext, barX - 1 + option.extraPersistent.hueSelection * (barWidth - 4), hueBarY - 2, 6, 15, ZRenderLib.BLACK)
+    Utils.drawOutline(drawContext, barX + option.extraPersistent.hueSelection * (barWidth - 4), hueBarY - 1, 4, 13, ZRenderLib.WHITE)
 
-    if (Utils.isMouseover(mx, my, hueBarX - 1, hueBarY, 128, 12) && Utils.isLeftMouseButtonClicked()) {
+    if (Utils.isMouseover(mx, my, barX, hueBarY, barWidth, barHeight) && Utils.isLeftMouseButtonClicked()) {
         option.old = JSON.parse(JSON.stringify(option.value))
         option.hueClicked = true
     }
 
     const alpha = option.extra.allowAlpha ? option.value[3] : 255
     if (option.hueClicked && Utils.isLeftMouseButtonClicked(true)) {
-        option.extraPersistent.hueSelection = Math.max(0, Math.min(1, (mx - hueBarX) / 128))
+        option.extraPersistent.hueSelection = Math.max(0, Math.min(1, (mx - barX) / barWidth))
         const hueColor = Utils.getColorFromHueBar(option.extraPersistent.hueSelection * 128, 128)
         option.extraPersistent.hueColor = [...hueColor]
         option.extraPersistent.value = [...hueColor, alpha]
@@ -162,34 +171,34 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
         }
         option.hueClicked = false
     }
-    y += 13
-    x += 131
 
+    let hexInputY = y + barSpacing
     if (option.extra.allowAlpha) {
-        const alphaBarX = x + 2
-        const alphaBarY = y
-        // Draw alpha bar (right bar)
-        ZRenderLib.drawRect(drawContext, alphaBarX - 1, alphaBarY - 1, 14, 130, Variables.globalColors.primary)
-        ZRenderLib.drawRect(drawContext, alphaBarX, alphaBarY, 12, 128, ZRenderLib.WHITE)
+        const alphaBarY = hexInputY
+        hexInputY += barSpacing
+
+        // Draw alpha bar
+        ZRenderLib.drawRect(drawContext, barX - 1, alphaBarY - 1, barWidth + 2, barHeight + 2, Variables.globalColors.primary)
+        ZRenderLib.drawRect(drawContext, barX, alphaBarY, barWidth, barHeight, ZRenderLib.WHITE)
         ZRenderLib.drawSimpleGradient(
             drawContext,
-            alphaBarX, alphaBarY, 12, 128,
+            barX, alphaBarY, barWidth, barHeight,
             ZRenderLib.WHITE,
             option.value.slice(0, 3),
-            ZRenderLib.GradientDirection.TOP_TO_BOTTOM,
+            ZRenderLib.GradientDirection.LEFT_TO_RIGHT,
         )
 
         // Draw alpha bar cursor outline
-        Utils.drawOutline(drawContext, alphaBarX - 2, alphaBarY - 2 + option.value[3] / 255 * 125, 15, 5, ZRenderLib.BLACK)
-        Utils.drawOutline(drawContext, alphaBarX - 1, alphaBarY - 1 + option.value[3] / 255 * 125, 13, 3, ZRenderLib.WHITE)
+        Utils.drawOutline(drawContext, barX - 1 + option.value[3] / 255 * (barWidth - 4), alphaBarY - 2, 6, 15, ZRenderLib.BLACK)
+        Utils.drawOutline(drawContext, barX + option.value[3] / 255 * (barWidth - 4), alphaBarY - 1, 4, 13, ZRenderLib.WHITE)
 
-        if (Utils.isMouseover(mx, my, alphaBarX, alphaBarY, 12, 128) && Utils.isLeftMouseButtonClicked()) {
+        if (Utils.isMouseover(mx, my, barX, alphaBarY, barWidth, barHeight) && Utils.isLeftMouseButtonClicked()) {
             option.old = JSON.parse(JSON.stringify(option.value))
             option.alphaClicked = true
         }
 
         if (option.alphaClicked && Utils.isLeftMouseButtonClicked(true)) {
-            option.value[3] = Math.max(0, Math.min(255, (my - (alphaBarY + 1)) / 126 * 255))
+            option.value[3] = Math.max(0, Math.min(255, (mx - barX) / barWidth * 255))
             Utils.UpdateColorPickerHexCodeText(option)
         } else {
             if (option.alphaClicked) {
@@ -198,16 +207,15 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
             option.alphaClicked = false
         }
     }
-    x -= 131
 
-    // Draw main color square white background
-    ZRenderLib.drawRect(drawContext, x - 1, y - 1, 130, 130, Variables.globalColors.primary)
-    ZRenderLib.drawRect(drawContext, x, y, 128, 128, ZRenderLib.WHITE)
+    // Draw main color area white background
+    ZRenderLib.drawRect(drawContext, x - 1, y - 1, colorAreaWidth + 2, colorAreaHeight + 2, Variables.globalColors.primary)
+    ZRenderLib.drawRect(drawContext, x, y, colorAreaWidth, colorAreaHeight, ZRenderLib.WHITE)
 
-    // Draw main color square
+    // Draw main color area
     ZRenderLib.drawGradient(
         drawContext,
-        x, y, 128, 128,
+        x, y, colorAreaWidth, colorAreaHeight,
         ZRenderLib.WHITE,
         option.extraPersistent.hueColor,
         ZRenderLib.BLACK,
@@ -215,18 +223,18 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
         ZRenderLib.GradientDirection.TOP_LEFT_TO_BOTTOM_RIGHT,
     )
 
-    // Draw main color square cursor outline
-    Utils.drawOutline(drawContext, x + 128 - option.extraPersistent.xDif * 128 - 4, y + 128 - option.extraPersistent.yDif * 128 - 4, 8, 8, ZRenderLib.BLACK)
-    Utils.drawOutline(drawContext, x + 128 - option.extraPersistent.xDif * 128 - 3, y + 128 - option.extraPersistent.yDif * 128 - 3, 6, 6, ZRenderLib.WHITE)
+    // Draw main color area cursor outline
+    Utils.drawOutline(drawContext, x + colorAreaWidth - option.extraPersistent.xDif * colorAreaWidth - 4, y + colorAreaHeight - option.extraPersistent.yDif * colorAreaHeight - 4, 8, 8, ZRenderLib.BLACK)
+    Utils.drawOutline(drawContext, x + colorAreaWidth - option.extraPersistent.xDif * colorAreaWidth - 3, y + colorAreaHeight - option.extraPersistent.yDif * colorAreaHeight - 3, 6, 6, ZRenderLib.WHITE)
 
-    if (Utils.isMouseover(mx, my, x, y, 128, 128) && Utils.isLeftMouseButtonClicked()) {
+    if (Utils.isMouseover(mx, my, x, y, colorAreaWidth, colorAreaHeight) && Utils.isLeftMouseButtonClicked()) {
         option.old = JSON.parse(JSON.stringify(option.value))
         option.brightnessClicked = true
     }
 
     if (option.brightnessClicked && Utils.isLeftMouseButtonClicked(true)) {
-        option.extraPersistent.xDif = (x + 128 - Math.max(x, Math.min(mx, x + 128))) / 128
-        option.extraPersistent.yDif = (y + 128 - Math.max(y, Math.min(my, y + 128))) / 128
+        option.extraPersistent.xDif = (x + colorAreaWidth - Math.max(x, Math.min(mx, x + colorAreaWidth))) / colorAreaWidth
+        option.extraPersistent.yDif = (y + colorAreaHeight - Math.max(y, Math.min(my, y + colorAreaHeight))) / colorAreaHeight
         option.value = [
             Math.min(255, Math.max(0, option.extraPersistent.value[0] + (255 - option.extraPersistent.value[0]) * option.extraPersistent.xDif)) * option.extraPersistent.yDif,
             Math.min(255, Math.max(0, option.extraPersistent.value[1] + (255 - option.extraPersistent.value[1]) * option.extraPersistent.xDif)) * option.extraPersistent.yDif,
@@ -240,10 +248,9 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
         }
         option.brightnessClicked = false
     }
-    y += 128 + 8
 
     const hexCode = Utils.GetColorPickerHexCode(option)
-    let width = ZRenderLib.getStringWidth(hexCode) + 8
+    const hexInputWidth = ZRenderLib.getStringWidth(hexCode) + 8
     if (!Variables.inputs[option.varname]) {
         Variables.inputs[option.varname] = new Utils.TextInput("Enter Hex...", false, false, false)
         Utils.UpdateColorPickerHexCodeText(option)
@@ -285,7 +292,7 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
             Variables.inputs[option.varname].callOnExit()
         }
     }
-    if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+    if (mouseOver && Utils.isElementClicked(`${option.varname}-input`)) {
         if (!Variables.inputs[option.varname].isActive) {
             option.changed = true
         }
@@ -293,9 +300,9 @@ export const drawColor = (drawContext, mx, my, x, y, option, settingsObject, mou
     }
 
     // Draw hex code input box
-    ZRenderLib.drawRoundedRect(drawContext, x - 1 - insetSpacing, y - insetSpacing, Math.min(width, Math.max(80, Variables.inputs[option.varname].getWidth() + 8)) + doubleInsetSpacing, 14 + doubleInsetSpacing, 4, Variables.globalColors.primary)
-    ZRenderLib.drawRoundedRect(drawContext, x - 1, y, Math.min(width, Math.max(80, Variables.inputs[option.varname].getWidth() + 8)), 14, 3, Variables.globalColors.dark)
-    Variables.inputs[option.varname].draw(drawContext, x + 2, y + 1, width, 12)
+    ZRenderLib.drawRoundedRect(drawContext, barX - insetSpacing, hexInputY - insetSpacing, Math.min(hexInputWidth, Math.max(80, Variables.inputs[option.varname].getWidth() + 8)) + doubleInsetSpacing, 14 + doubleInsetSpacing, 4, Variables.globalColors.primary)
+    ZRenderLib.drawRoundedRect(drawContext, barX, hexInputY, Math.min(hexInputWidth, Math.max(80, Variables.inputs[option.varname].getWidth() + 8)), 14, 3, Variables.globalColors.dark)
+    Variables.inputs[option.varname].draw(drawContext, barX + 3, hexInputY + 1, hexInputWidth, 12)
 }
 
 export const drawButton = (drawContext, mx, my, x, y, width, option, mouseOver) => {
@@ -311,6 +318,7 @@ export const drawButton = (drawContext, mx, my, x, y, width, option, mouseOver) 
     const colors = Variables.globalColors
     const isHover = Utils.isMouseover(mx, my, buttonX, buttonY, buttonWidth, buttonHeight)
     const buttonColor = isHover ? colors.light : colors.primary
+    option.hovered = isHover
 
     // Draw button with outline
     ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonWidth + doubleInsetSpacing, buttonHeight + doubleInsetSpacing, 4, colors.tertiary)
@@ -320,7 +328,7 @@ export const drawButton = (drawContext, mx, my, x, y, width, option, mouseOver) 
     ZRenderLib.drawGUIString(drawContext, label, textX, textY, colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
     // Handle click
-    if (mouseOver && Utils.isLeftMouseButtonClicked() && option.onPress) {
+    if (mouseOver && Utils.isElementClicked(`${option.varname}-button`) && option.onPress) {
         option.onPress(option)
     }
 }
@@ -418,7 +426,7 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
         if (Utils.isLeftMouseButtonClicked(true) && !mouseOver) {
             input.callOnExit()
         }
-    } else if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+    } else if (mouseOver && Utils.isElementClicked(`${option.varname}-input`)) {
         input.isActive = true
     }
 
@@ -426,6 +434,7 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
     const maximumValueWidth = ZRenderLib.getStringWidth(maxVal) + 8
     const currentValueWidth = ZRenderLib.getStringWidth(input.text || "...") + 8
     const inputBoxX = x + width + minWidth + maximumValueWidth + 4
+    option.hovered = Utils.isMouseover(mx, my, trackX - 1, y, width + 2, sliderHeight) || Utils.isMouseover(mx, my, inputBoxX - 1, y, currentValueWidth, sliderHeight)
 
     ZRenderLib.drawRoundedRect(drawContext, inputBoxX - 1 - insetSpacing, y - insetSpacing, currentValueWidth + doubleInsetSpacing, sliderHeight + doubleInsetSpacing, 4, tertiaryColor)
     ZRenderLib.drawRoundedRect(drawContext, inputBoxX - 1, y, currentValueWidth, sliderHeight, 3, primaryColor)
@@ -444,12 +453,12 @@ export const drawDropdown = (drawContext, mx, my, x, y, option, mouseOver) => {
     ZRenderLib.drawGUIString(drawContext, option.extra.selection ? option.value : option.options[option.value ?? 0], x + 4, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
     ZRenderLib.drawGUIString(drawContext, option.down ? "▲" : "▼", x + w - 8, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
-    option.hovered = false
+    option.hovered = Utils.isMouseover(mx, my, x, y, w, 16)
     if (option.down || progress) {
         let ii = 1
         option.options.forEach((str, i) => {
-            let mOver = Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
-            if (mOver && Utils.isLeftMouseButtonClicked()) {
+            let mOver = option.down && Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
+            if (mOver && Utils.isElementClicked(`${option.varname}-option-${i}`)) {
                 option.value = option.extra.selection ? str : ii - 1
                 option.time = Date.now()
                 option.progress = 1
@@ -487,7 +496,7 @@ export const drawDropdown = (drawContext, mx, my, x, y, option, mouseOver) => {
         })
     }
 
-    if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+    if (mouseOver && Utils.isElementClicked(`${option.varname}-dropdown`)) {
         option.down = !option.down
         option.time = Date.now()
         option.progress = (option.down ? 0 : 1)
@@ -525,6 +534,7 @@ export const setupKeybind = (option, settingsObject) => {
 }
 export const drawKeybind = (drawContext, mx, my, x, y, width, option, settingsObject, mouseOver) => {
     const textWidth = Math.min(width, Variables.inputs[option.varname].getWidth() + 8)
+    option.hovered = Utils.isMouseover(mx, my, x, y, textWidth, 16)
 
     let activateInMenus = option.extra.activateInMenus || option.extraPersistent.activateInMenus
     let isToggleHovered = false
@@ -543,7 +553,7 @@ export const drawKeybind = (drawContext, mx, my, x, y, width, option, settingsOb
         }
         _drawSwitch(drawContext, toggleX, toggleY, toggleWidth, toggleHeight, option.extraPersistent.activateInMenus, option.progress, option.time)
         ZRenderLib.drawGUIString(drawContext, "Trigger in Menus?", toggleTextX, toggleTextY, Variables.globalColors.secondaryText, 1, false, Variables.globalConfig.globalTextShadow, 512)
-        if (isToggleHovered && Utils.isLeftMouseButtonClicked()) {
+        if (isToggleHovered && Utils.isElementClicked(`${option.varname}-toggle`)) {
             option.extraPersistent.activateInMenus = !option.extraPersistent.activateInMenus
             option.time = Date.now()
             option.progress = 0
@@ -557,7 +567,7 @@ export const drawKeybind = (drawContext, mx, my, x, y, width, option, settingsOb
             Variables.inputs[option.varname].callOnChanged()
         }
     } else {
-        if ((mouseOver && !isToggleHovered) && Utils.isLeftMouseButtonClicked()) {
+        if ((mouseOver && !isToggleHovered) && Utils.isElementClicked(`${option.varname}-input`)) {
             Variables.inputs[option.varname].isActive = true
         }
     }
@@ -597,6 +607,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
     const width = Math.max(116, Utils.getLongest(getOptionNames(option.options)).width + (2 * lineOffsetX) + 8 + linePrefixWidth)
     const height = option.options.length * 12 + 4 + 4 + 6
     y -= 8
+    option.hovered = Utils.isMouseover(mx, my, x, y, width, height)
 
     ZRenderLib.drawRect(drawContext, x, y, width, height, Variables.globalColors.primary)
     ZRenderLib.drawRect(drawContext, x + 1, y + 1, width - 2, height - 2, Variables.globalColors.dark)
@@ -641,9 +652,9 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
 
         if (!option.addMenuOpen && Utils.isMouseover(mx, my, x + 1, rY - 2, width - 2, 12)) {
             if (!option.clicked) {
-                if (Utils.isLeftMouseButtonClicked()) {
-                    option.old = JSON.parse(JSON.stringify(option.value))
-                    if (Utils.isMouseover(mx, my, x + width - 12, rY - 1, 10, 10)) {
+                if (Utils.isMouseover(mx, my, x + width - 12, rY - 1, 10, 10)) {
+                    if (Utils.isElementClicked(`${option.varname}-remove-${arr[1]}`)) {
+                        option.old = JSON.parse(JSON.stringify(option.value))
                         const isCustom = option.placeholder && !(arr[1] in option.placeholder)
                         if (isCustom) {
                             Utils.RemoveOptionByVarName(option.options, arr[1])
@@ -657,9 +668,10 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
                             option.value[arr[1]] = null
                         }
                         option.changed = true
-                    } else {
-                        option.clicked = arr
                     }
+                } else if (Utils.isLeftMouseButtonClicked()) {
+                    option.old = JSON.parse(JSON.stringify(option.value))
+                    option.clicked = arr
                 }
             } else {
                 const tempValue = option.value[option.clicked[1]]
@@ -699,7 +711,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
             // Hover highlight
             if (Utils.isMouseover(mx, my, optionBoxX + 1, optionBoxY + 1, optionBoxWidth - 2, optionBoxHeight)) {
                 ZRenderLib.drawRect(drawContext, optionBoxX + 1, optionBoxY + 1, optionBoxWidth - 2, optionBoxHeight, Variables.globalColors.light)
-                if (!isOverLimit && Utils.isLeftMouseButtonClicked()) {
+                if (!isOverLimit && Utils.isElementClicked(`${option.varname}-add-${arr[1]}`)) {
                     option.old = JSON.parse(JSON.stringify(option.value))
                     option.value[arr[1]] = activeOptions.length
                     option.changed = true
@@ -714,7 +726,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
 
     if (!option.addMenuOpen && Utils.isMouseover(mx, my, addButtonX - 2.5, addButtonY - 1, 10, 10) && addOptions.length > 0) {
         ZRenderLib.drawRectRGBA(drawContext, addButtonX - 2.5, addButtonY - 1, 10, 10, 255, 255, 255, 100)
-        if (Utils.isLeftMouseButtonClicked() && addOptions.length > 0) {
+        if (Utils.isElementClicked(`${option.varname}-addMenu`)) {
             option.addMenuOpen = true
         }
     } else if (Utils.isLeftMouseButtonClicked(false, true)) {
@@ -764,7 +776,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
     ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonWidth, buttonHeight, 3, buttonColor)
     ZRenderLib.drawGUIString(drawContext, buttonLabel, buttonTextX, buttonTextY, buttonTextColor, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
-    if (isButtonHover && Utils.isLeftMouseButtonClicked()) {
+    if (isButtonHover && Utils.isElementClicked(`${option.varname}-addButton`)) {
         TryAddNewListValue()
     }
 
@@ -773,6 +785,9 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
     const textBoxWidth = Math.min(width, Math.max(80, Variables.inputs[option.varname].getWidth() + 8))
     const textBoxHeight = 14
     const isTextBoxHover = !isOverLimit && Utils.isMouseover(mx, my, textBoxX, textBoxY, textBoxWidth, textBoxHeight)
+    if (isButtonHover || isTextBoxHover) {
+        option.hovered = true
+    }
 
     if (isOverLimit) {
         if (Variables.inputs[option.varname].isActive) {
@@ -783,7 +798,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
             Variables.inputs[option.varname].callOnExit()
         }
     } else if (isTextBoxHover) {
-        if (Utils.isLeftMouseButtonClicked()) {
+        if (Utils.isElementClicked(`${option.varname}-input`)) {
             Variables.inputs[option.varname].isActive = true
         }
     }
@@ -881,6 +896,7 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
     const totalLines = notesEnabled ? getUnorderedListLineCount(option) : combinedList.size
     const height = Math.max(option.extra.minimumHeight * 12, totalLines * 12 + 2)
     y -= 8
+    option.hovered = Utils.isMouseover(mx, my, x, y, boxWidth, height)
 
     // Background
     ZRenderLib.drawRect(drawContext, x, y, boxWidth, height, Variables.globalColors.primary)
@@ -911,7 +927,7 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
 
         // X Button
         if (isRemoveHover) {
-            if (Utils.isLeftMouseButtonClicked()) {
+            if (Utils.isElementClicked(`${option.varname}-remove-${line}`)) {
                 option.old = JSON.parse(JSON.stringify(option.value))
                 option.value.splice(index, 1)
                 if (notesEnabled) {
@@ -923,7 +939,7 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
                 option.changed = true
             }
         } else if (notesEnabled && isRowHover && option.extra.editable) {
-            if (Utils.isLeftMouseButtonClicked()) {
+            if (Utils.isElementClicked(`${option.varname}-note-${line}`)) {
                 if (option.noteTarget == line) {
                     option.noteTarget = null
                     Variables.inputs[option.varname].text = ""
@@ -951,7 +967,7 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
     ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonWidth, buttonHeight, 3, buttonColor)
     ZRenderLib.drawGUIString(drawContext, buttonLabel, buttonTextX, buttonTextY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
-    if (isButtonHover && Utils.isLeftMouseButtonClicked()) {
+    if (isButtonHover && Utils.isElementClicked(`${option.varname}-addButton`)) {
         TryAddNewListValue()
     }
 
@@ -960,13 +976,16 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
     const textBoxWidth = Math.min(boxWidth, Math.max(80, Variables.inputs[option.varname].getWidth() + 8))
     const textBoxHeight = 14
     const isTextBoxHover = Utils.isMouseover(mx, my, textBoxX, textBoxY, textBoxWidth, textBoxHeight)
+    if (isButtonHover || isTextBoxHover) {
+        option.hovered = true
+    }
 
     if (Variables.inputs[option.varname].isActive) {
         if (Utils.isLeftMouseButtonClicked(true) && !isTextBoxHover) {
             Variables.inputs[option.varname].callOnExit()
         }
     } else if (isTextBoxHover) {
-        if (Utils.isLeftMouseButtonClicked()) {
+        if (Utils.isElementClicked(`${option.varname}-input`)) {
             Variables.inputs[option.varname].isActive = true
         }
     }
@@ -985,7 +1004,8 @@ export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, con
     const buttonWidth = Math.min(Math.max(64, labelWidth + 12), width)
     const buttonX = x + 8
     const buttonY = y - 14
-    const buttonColor = Utils.isMouseover(mx, my, buttonX, buttonY, buttonWidth, 16) ? colors.light : colors.primary
+    option.hovered = Utils.isMouseover(mx, my, buttonX, buttonY, buttonWidth, 16)
+    const buttonColor = option.hovered ? colors.light : colors.primary
 
     ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonWidth + doubleInsetSpacing, 16 + doubleInsetSpacing, 4, colors.tertiary)
     ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonWidth, 16, 3, buttonColor)
@@ -995,7 +1015,7 @@ export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, con
     const status = !hud.isFeatureOn() ? "§cDisabled" : state.minimized ? "§eMinimized" : `§7Scale ${state.scale.toFixed(2)}x`
     ZRenderLib.drawGUIString(drawContext, status, buttonX + buttonWidth + 8, buttonY + 4, colors.secondaryText, 1, false, textShadow, 512)
 
-    if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+    if (mouseOver && Utils.isElementClicked(`${option.varname}-hud`)) {
         config.OpenHudEditor(hud)
     }
 }
@@ -1033,12 +1053,12 @@ export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOve
     ZRenderLib.drawGUIString(drawContext, selectedLabel, x + 4, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
     ZRenderLib.drawGUIString(drawContext, option.down ? "▲" : "▼", x + w - 8, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
-    option.hovered = false
+    option.hovered = Utils.isMouseover(mx, my, x, y, w, 16)
     if (option.down || progress) {
         let ii = 1
         visibleOptions.forEach(([prettyName, varName], i) => {
-            let mOver = Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
-            if (mOver && Utils.isLeftMouseButtonClicked()) {
+            let mOver = option.down && Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
+            if (mOver && Utils.isElementClicked(`${option.varname}-option-${i}`)) {
                 if (option.value.includes(varName)) {
                     const newValue = []
                     option.value.forEach(selectedVarName => {
@@ -1085,7 +1105,7 @@ export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOve
         })
     }
 
-    if (mouseOver && Utils.isLeftMouseButtonClicked()) {
+    if (mouseOver && Utils.isElementClicked(`${option.varname}-dropdown`)) {
         option.down = !option.down
         option.time = Date.now()
         option.progress = (option.down ? 0 : 1)
