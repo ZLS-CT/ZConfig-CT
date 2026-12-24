@@ -6,8 +6,13 @@ import * as Utils from "./utils"
 import * as Elements from "./elements"
 import * as Hud from "./hud"
 import * as HudEditor from "./hudEditor"
+import { FeedbackBox, feedbackTitle } from "./feedback"
 
 const searchIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UISearchIcon.png`)
+const discordIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UIDiscordIcon.png`)
+const feedbackIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UIFeedbackIcon.png`)
+const discordColor = [88, 101, 242, 255]
+const discordHoverColor = [120, 131, 255, 255]
 const insetSpacing = 1
 const doubleInsetSpacing = insetSpacing * 2
 
@@ -198,6 +203,15 @@ export class ZConfigSettings {
         if (!found) {
             throw new Error(`Subcategory \`${subcategoryName}\` does not exist in module \`${this.moduleName}\``)
         }
+        return this
+    }
+    setDiscordLink(discordLink, tooltipText = "Join Discord") {
+        this.discordLink = discordLink
+        this.discordTooltipText = tooltipText
+        return this
+    }
+    setFeedbackHandler(onSubmit) {
+        this.feedbackBox = new FeedbackBox(onSubmit)
         return this
     }
     addGroupSorter(sortingFunction) {
@@ -439,6 +453,9 @@ export class ZConfigSettings {
         }
         this.moduleName = localModuleName
         this.listeners = {}
+        this.discordLink = null
+        this.discordTooltipText = null
+        this.feedbackBox = null
         this.autosave(autosaveIntervalMinutes)
 
         this.gui.registerOpened(() => {
@@ -470,9 +487,16 @@ export class ZConfigSettings {
             this.selectedSettings = null
         })
         this.gui.registerClosed(() => {
+            if (this.feedbackBox) {
+                this.feedbackBox.close()
+            }
             this.data.save()
         })
         this.gui.registerScrolled((mx, my, dir) => {
+            if (this.feedbackBox && this.feedbackBox.isOpen) {
+                this.feedbackBox.scroll(dir)
+                return
+            }
             for (let i = 0; i < scroll.length; i++) {
                 let section = scroll[i]
                 if (mx > section.x) {
@@ -546,7 +570,9 @@ export class ZConfigSettings {
 
         this.gui.registerDraw((drawContext, mx, my, ticks) => {
             let tooltip
+            const isFeedbackBoxOpen = this.feedbackBox != null && this.feedbackBox.isOpen
             Utils.clearHoverArea()
+            Utils.setMouseBlocked(isFeedbackBoxOpen)
             Utils.updatePressedElement()
             scroll.forEach(section => {
                 section.scroll += (section.buffer - section.scroll) * ((Date.now() - section.time) / 48)
@@ -680,8 +706,36 @@ export class ZConfigSettings {
                 ZRenderLib.drawImage(drawContext, Variables.backIcon, backButtonX + 2, backButtonY + 2, 8, 8, colors.text)
             }
 
+            const titleButtonSize = 16
+            let titleButtonDisplacement = backButtonDisplacement
+            const drawTitleButton = (buttonID, icon, iconColor, buttonColor, hoverColor, tooltipText) => {
+                const buttonX = titleBarX + searchBarPaddingX + insetSpacing + titleButtonDisplacement
+                const buttonY = searchBarY
+                const isHovered = Utils.isMouseover(mx, my, buttonX, buttonY, titleButtonSize, titleButtonSize)
+                titleButtonDisplacement += searchBarPaddingX + titleButtonSize
+                if (isHovered) {
+                    tooltip = {
+                        line: tooltipText,
+                        x: buttonX - doubleInsetSpacing,
+                        y: titleBarY + moduleTitleHeight + 8,
+                    }
+                }
+
+                ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, titleButtonSize + doubleInsetSpacing, titleButtonSize + doubleInsetSpacing, 4, colors.tertiary)
+                ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, titleButtonSize, titleButtonSize, 3, isHovered ? hoverColor : buttonColor)
+                ZRenderLib.drawImage(drawContext, icon, buttonX + 2, buttonY + 2, 12, 12, iconColor)
+                return isHovered && Utils.isElementClicked(buttonID)
+            }
+
+            if (this.discordLink && drawTitleButton("discordButton", discordIcon, ZRenderLib.WHITE, discordColor, discordHoverColor, this.discordTooltipText)) {
+                Utils.openUrl(this.discordLink)
+            }
+            if (this.feedbackBox && drawTitleButton("feedbackButton", feedbackIcon, colors.text, colors.primary, colors.light, feedbackTitle)) {
+                this.feedbackBox.open()
+            }
+
             // Draw menu title
-            ZRenderLib.drawGUIString(drawContext, titleText, ((titleBarX + insetSpacing + searchBarX + backButtonDisplacement) / 2) - moduleTitleWidth / 2, titleBarY + (moduleTitleHeight - 8) / 2, colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+            ZRenderLib.drawGUIString(drawContext, titleText, ((titleBarX + insetSpacing + searchBarX + titleButtonDisplacement) / 2) - moduleTitleWidth / 2, titleBarY + (moduleTitleHeight - 8) / 2, colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
             let searchbarColor = colors.darker
             let searchbarMouseOver = Utils.isMouseover(mx, my, searchBarX, searchBarY, searchBarWidth, searchBarHeight)
@@ -854,7 +908,7 @@ export class ZConfigSettings {
 
                 i += 0.5
             }
-            scroll[1].max = Math.max(0, (titleHeight + categoryPadding + (i - 1.5) * 16) - height)
+            scroll[1].max = Math.max(0, categoryPadding * 2 + (i - 0.5) * 16 - sidebarScissorHeight)
             scroll[1].width = categoryWidth
 
             if (sidebarScissorEnabled) {
@@ -1339,6 +1393,11 @@ export class ZConfigSettings {
                     }
                 }
             })
+
+            if (isFeedbackBoxOpen) {
+                Utils.setMouseBlocked(false)
+                this.feedbackBox.draw(drawContext, mx, my)
+            }
 
             if (ZKeys.isLeftMouseButtonDown()) {
                 ZKeys.setShouldClickLeft(false)

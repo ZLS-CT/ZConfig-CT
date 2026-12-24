@@ -95,10 +95,9 @@ export const hexToRgbArray = (hex) => {
     const a = parseInt(hex.slice(6, 8), 16)
     return [r, g, b, a]
 }
-const openUrl = (url) => {
-    if (!Desktop.isDesktopSupported()) return
+export const openUrl = (url) => {
     try {
-        Desktop.getDesktop().browse(new URI(url))
+        FileLib.open(url)
     }
     catch (e) {
         Client.currentGui.close()
@@ -509,7 +508,12 @@ export const setHoverArea = (x, y, width, height) => {
 export const clearHoverArea = () => {
     hoverArea = null
 }
+let isMouseBlocked = false
+export const setMouseBlocked = (isBlocked) => {
+    isMouseBlocked = isBlocked
+}
 export const isMouseover = (mx, my, x, y, w, h) => {
+    if (isMouseBlocked) return false
     if (hoverArea && (mx < hoverArea.x || mx > hoverArea.x + hoverArea.width || my < hoverArea.y || my > hoverArea.y + hoverArea.height)) return false
     return mx > x && mx < x + w && my > y && my < y + h
 }
@@ -841,6 +845,305 @@ export class TextInput {
         this.regs.forEach(reg => reg.unregister())
         this._onGuiKey = []
         this._onExit = []
+    }
+}
+const wrapEditableText = (text, maxWidth) => {
+    const lineList = []
+    let lineStart = 0
+    let lineWidth = 0
+    let nextWordStart = -1
+    for (let i = 0; i < text.length; i++) {
+        let character = text[i]
+        if (character == "\n") {
+            lineList.push({ start: lineStart, end: i })
+            lineStart = i + 1
+            lineWidth = 0
+            nextWordStart = -1
+            continue
+        }
+        lineWidth += ZRenderLib.getStringWidth(character)
+        if (character == " ") {
+            nextWordStart = i + 1
+            continue
+        }
+        if (lineWidth <= maxWidth || i == lineStart) continue
+        let nextLineStart = nextWordStart == -1 ? i : nextWordStart
+        lineList.push({ start: lineStart, end: nextLineStart })
+        lineStart = nextLineStart
+        lineWidth = ZRenderLib.getStringWidth(text.slice(lineStart, i + 1))
+        nextWordStart = -1
+    }
+    lineList.push({ start: lineStart, end: text.length })
+    return lineList
+}
+export class TextArea {
+    text = ""
+    isActive = false
+    isLocked = false
+    isSelecting = false
+    cursorIndex = 0
+    selectionIndex = 0
+    firstVisibleLine = 0
+    shouldScrollToCursor = false
+    lineList = [{ start: 0, end: 0 }]
+    textWidth = 0
+    lineHeight = 10
+    padding = 4
+    cursorColors = [
+        [220, 220, 220, 255],
+        [180, 180, 180, 255],
+    ]
+    selectionColor = [60, 110, 200, 160]
+    constructor(placeholderText, maxLength) {
+        this.placeholderText = placeholderText
+        this.maxLength = maxLength
+        this.regs = [
+            register("guiKey", (char, keyCode, gui, event) => {
+                if (!this.isActive || keyCode == ZKeys.getKeyCode("KEY_ESCAPE")) return
+                cancel(event)
+                this.handleKey(char, keyCode)
+            }),
+            register("guiClosed", () => {
+                this.isActive = false
+            }),
+        ]
+    }
+    handleKey(char, keyCode) {
+        const selectionStart = Math.min(this.cursorIndex, this.selectionIndex)
+        const selectionEnd = Math.max(this.cursorIndex, this.selectionIndex)
+        const hasSelection = selectionStart != selectionEnd
+        const isCtrlDown = ZKeys.isCtrlDown()
+        const shouldCollapse = hasSelection && !ZKeys.isShiftDown()
+        switch (keyCode) {
+            case ZKeys.getKeyCode("KEY_ENTER"):
+            case ZKeys.getKeyCode("KEY_NUMPADENTER"):
+                this.insertText("\n")
+                return
+            case ZKeys.getKeyCode("KEY_BACKSPACE"):
+                if (!hasSelection) {
+                    this.selectionIndex = isCtrlDown ? this.getPreviousWordIndex() : Math.max(0, this.cursorIndex - 1)
+                }
+                this.insertText("")
+                return
+            case ZKeys.getKeyCode("KEY_DELETE"):
+                if (!hasSelection) {
+                    this.selectionIndex = Math.min(this.text.length, this.cursorIndex + 1)
+                }
+                this.insertText("")
+                return
+            case ZKeys.getKeyCode("KEY_LEFT"):
+                this.moveCursor(shouldCollapse ? selectionStart : Math.max(0, this.cursorIndex - 1))
+                return
+            case ZKeys.getKeyCode("KEY_RIGHT"):
+                this.moveCursor(shouldCollapse ? selectionEnd : Math.min(this.text.length, this.cursorIndex + 1))
+                return
+            case ZKeys.getKeyCode("KEY_UP"):
+                this.moveCursorVertically(-1)
+                return
+            case ZKeys.getKeyCode("KEY_DOWN"):
+                this.moveCursorVertically(1)
+                return
+            case ZKeys.getKeyCode("KEY_HOME"):
+                this.moveCursor(this.lineList[this.getLineIndex(this.cursorIndex)].start)
+                return
+            case ZKeys.getKeyCode("KEY_END"):
+                this.moveCursor(this.getLineEndIndex(this.getLineIndex(this.cursorIndex)))
+                return
+            case ZKeys.getKeyCode("KEY_A"):
+                if (!isCtrlDown) break
+                this.selectionIndex = 0
+                this.cursorIndex = this.text.length
+                return
+            case ZKeys.getKeyCode("KEY_C"):
+                if (!isCtrlDown) break
+                if (hasSelection) {
+                    Client.copy(this.text.slice(selectionStart, selectionEnd))
+                }
+                return
+            case ZKeys.getKeyCode("KEY_X"):
+                if (!isCtrlDown) break
+                if (hasSelection) {
+                    Client.copy(this.text.slice(selectionStart, selectionEnd))
+                    this.insertText("")
+                }
+                return
+            case ZKeys.getKeyCode("KEY_V"):
+                if (!isCtrlDown) break
+                this.insertText(ChatLib.removeFormatting(`${Client.paste() ?? ""}`).replace(/\r\n?/g, "\n").replace(/\t/g, "    "))
+                return
+            case ZKeys.getKeyCode("KEY_SPACE"):
+                char = " "
+                break
+        }
+        const cleanChar = ChatLib.removeFormatting(`${char ?? ""}`)
+        if (isCtrlDown || !letters.includes(cleanChar.toLowerCase())) return
+        this.insertText(`${ZKeys.getModifiedCharacter(char)}`)
+    }
+    insertText(newText) {
+        const selectionStart = Math.min(this.cursorIndex, this.selectionIndex)
+        const selectionEnd = Math.max(this.cursorIndex, this.selectionIndex)
+        const remainingLength = this.maxLength - this.text.length + selectionEnd - selectionStart
+        const insertedText = newText.slice(0, remainingLength)
+        this.text = this.text.slice(0, selectionStart) + insertedText + this.text.slice(selectionEnd)
+        this.cursorIndex = selectionStart + insertedText.length
+        this.selectionIndex = this.cursorIndex
+        this.shouldScrollToCursor = true
+        this.lineList = wrapEditableText(this.text, this.textWidth)
+    }
+    moveCursor(index) {
+        this.cursorIndex = index
+        this.shouldScrollToCursor = true
+        if (!ZKeys.isShiftDown()) {
+            this.selectionIndex = index
+        }
+    }
+    moveCursorVertically(direction) {
+        const lineIndex = this.getLineIndex(this.cursorIndex)
+        const targetLineIndex = lineIndex + direction
+        if (targetLineIndex < 0) {
+            this.moveCursor(0)
+            return
+        }
+        if (targetLineIndex >= this.lineList.length) {
+            this.moveCursor(this.text.length)
+            return
+        }
+        const cursorX = ZRenderLib.getStringWidth(this.text.slice(this.lineList[lineIndex].start, this.cursorIndex))
+        this.moveCursor(this.getIndexInLine(targetLineIndex, cursorX))
+    }
+    getPreviousWordIndex() {
+        let index = this.cursorIndex
+        while (index > 0 && /\s/.test(this.text[index - 1])) {
+            index--
+        }
+        while (index > 0 && !/\s/.test(this.text[index - 1])) {
+            index--
+        }
+        return index
+    }
+    getLineIndex(index) {
+        for (let i = this.lineList.length - 1; i > 0; i--) {
+            if (this.lineList[i].start <= index) return i
+        }
+        return 0
+    }
+    getLineEndIndex(lineIndex) {
+        const line = this.lineList[lineIndex]
+        const nextLine = this.lineList[lineIndex + 1]
+        if (nextLine && nextLine.start == line.end) return line.end - 1
+        return line.end
+    }
+    getIndexInLine(lineIndex, x) {
+        const lineStart = this.lineList[lineIndex].start
+        const lineEnd = this.getLineEndIndex(lineIndex)
+        let previousWidth = 0
+        for (let i = lineStart; i < lineEnd; i++) {
+            let currentWidth = ZRenderLib.getStringWidth(this.text.slice(lineStart, i + 1))
+            if (x < (previousWidth + currentWidth) / 2) return i
+            previousWidth = currentWidth
+        }
+        return lineEnd
+    }
+    clear() {
+        this.text = ""
+        this.cursorIndex = 0
+        this.selectionIndex = 0
+        this.firstVisibleLine = 0
+        this.lineList = [{ start: 0, end: 0 }]
+    }
+    lock() {
+        this.isLocked = true
+        this.isActive = false
+        this.isSelecting = false
+    }
+    unlock() {
+        this.isLocked = false
+    }
+    scroll(direction) {
+        this.firstVisibleLine -= Math.sign(direction)
+    }
+    updateMouse(mx, my, x, y, w, h, visibleLineCount) {
+        const isPressed = isMouseover(mx, my, x, y, w, h) && ZKeys.isLeftMouseButtonClicked()
+        if (isPressed) {
+            this.isActive = true
+            this.isSelecting = true
+        } else if (!ZKeys.isLeftMouseButtonDown()) {
+            this.isSelecting = false
+        } else if (!this.isSelecting) {
+            this.isActive = false
+        }
+        if (!this.isSelecting) return
+
+        const lastVisibleLine = Math.min(this.lineList.length, this.firstVisibleLine + visibleLineCount) - 1
+        const hoveredLine = this.firstVisibleLine + Math.floor((my - y - this.padding) / this.lineHeight)
+        const lineIndex = Math.max(this.firstVisibleLine, Math.min(lastVisibleLine, hoveredLine))
+        this.cursorIndex = this.getIndexInLine(lineIndex, mx - x - this.padding)
+        if (isPressed && !ZKeys.isShiftDown()) {
+            this.selectionIndex = this.cursorIndex
+        }
+    }
+    draw(drawContext, mx, my, x, y, w, h) {
+        const colors = Variables.globalColors
+        const textShadow = Variables.globalConfig.globalTextShadow
+        const textX = x + this.padding
+        const textY = y + this.padding
+        const textWidth = w - this.padding * 2 - 4
+        const visibleLineCount = Math.floor((h - this.padding * 2) / this.lineHeight)
+        if (textWidth != this.textWidth) {
+            this.textWidth = textWidth
+            this.lineList = wrapEditableText(this.text, textWidth)
+        }
+
+        const cursorLine = this.getLineIndex(this.cursorIndex)
+        if (this.shouldScrollToCursor) {
+            this.shouldScrollToCursor = false
+            this.firstVisibleLine = Math.max(cursorLine - visibleLineCount + 1, Math.min(cursorLine, this.firstVisibleLine))
+        }
+        const maxFirstVisibleLine = Math.max(0, this.lineList.length - visibleLineCount)
+        this.firstVisibleLine = Math.max(0, Math.min(maxFirstVisibleLine, this.firstVisibleLine))
+        if (!this.isLocked) {
+            this.updateMouse(mx, my, x, y, w, h, visibleLineCount)
+        }
+
+        drawRoundOutline(drawContext, x, y, w, h, this.isActive ? colors.primary : colors.dark, colors.darker, 4)
+        if (!this.text && !this.isActive) {
+            ZRenderLib.drawGUIString(drawContext, this.placeholderText, textX, textY + 1, colors.secondaryText, 1, false, textShadow, 512)
+            return
+        }
+
+        const selectionStart = Math.min(this.cursorIndex, this.selectionIndex)
+        const selectionEnd = Math.max(this.cursorIndex, this.selectionIndex)
+        const lastLine = Math.min(this.lineList.length, this.firstVisibleLine + visibleLineCount)
+        for (let i = this.firstVisibleLine; i < lastLine; i++) {
+            let line = this.lineList[i]
+            let lineY = textY + (i - this.firstVisibleLine) * this.lineHeight
+            if (this.isActive && selectionStart < selectionEnd && selectionStart <= line.end && selectionEnd > line.start) {
+                let highlightStart = ZRenderLib.getStringWidth(this.text.slice(line.start, Math.max(line.start, selectionStart)))
+                let highlightEnd = ZRenderLib.getStringWidth(this.text.slice(line.start, Math.min(line.end, selectionEnd)))
+                if (selectionEnd > line.end) {
+                    highlightEnd += 3
+                }
+                ZRenderLib.drawRect(drawContext, textX + highlightStart, lineY, Math.min(textWidth, highlightEnd) - highlightStart, this.lineHeight, this.selectionColor)
+            }
+            ZRenderLib.drawGUIString(drawContext, this.text.slice(line.start, line.end), textX, lineY + 1, colors.text, 1, false, textShadow, 512)
+        }
+
+        const currentCursorLine = this.getLineIndex(this.cursorIndex)
+        if (this.isActive && currentCursorLine >= this.firstVisibleLine && currentCursorLine < lastLine) {
+            const cursorX = ZRenderLib.getStringWidth(this.text.slice(this.lineList[currentCursorLine].start, this.cursorIndex))
+            const cursorColor = this.cursorColors[Date.now() % 1000 < 500 ? 0 : 1]
+            ZRenderLib.drawRect(drawContext, textX + Math.min(textWidth, cursorX), textY + (currentCursorLine - this.firstVisibleLine) * this.lineHeight, 1, this.lineHeight, cursorColor)
+        }
+
+        if (maxFirstVisibleLine > 0) {
+            const trackHeight = h - this.padding * 2
+            const handleHeight = Math.max(8, trackHeight * visibleLineCount / this.lineList.length)
+            const handleY = textY + (trackHeight - handleHeight) * this.firstVisibleLine / maxFirstVisibleLine
+            ZRenderLib.drawRect(drawContext, x + w - 5, handleY, 2, handleHeight, colors.light)
+        }
+    }
+    deconstruct() {
+        this.regs.forEach(reg => reg.unregister())
     }
 }
 export class KeybindInput {
