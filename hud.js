@@ -76,6 +76,7 @@ export const isHiddenScreenOpen = () => {
     hiddenScreenCache.set(className, hidden)
     return hidden
 }
+
 export const setEditorOpenCheck = (check) => {
     isEditorOpen = check
 }
@@ -436,6 +437,7 @@ export const getHudById = (id) => hudsById.get(id) ?? null
 
 register("RenderHudOverlay", (drawContext) => {
     chatTargets = []
+    if (huds.length == 0 || isEditorOpen() || !World.isLoaded() || isHiddenScreenOpen()) return
     const screenSize = ZRenderLib.getScreenSize()
     const guiScale = ZRenderLib.getGUIScale()
     const inChat = Client.isInChat()
