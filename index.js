@@ -1766,12 +1766,8 @@ export class ZConfigSettings {
         setupCallback = null,
         hud = null,
     }) {
-        if (type == "colour") {
-            type = "color"
-        }
-        if (!category) {
-            category = "default"
-        }
+        if (type == "colour") type = "color"
+        if (!category) category = "default"
         if (!this.data.groups[group]) {
             this.data.groups[group] = {}
         }
