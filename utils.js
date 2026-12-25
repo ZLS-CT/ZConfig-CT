@@ -7,7 +7,7 @@ const longestStringCache = new Map()
 let currentInventory = null
 function OnGUIChanged() {
     currentInventory = null
-    StartDelayedCallback("onGUIChangedDelay", 100, () => {
+    StartDelayedCallback("zconfigGUIChangedDelay", 100, () => {
         let newInventoryName = Client.currentGui.getClassName()
         if (newInventoryName == "null") return
         currentInventory = newInventoryName
@@ -45,6 +45,7 @@ export const clearPressedElement = () => {
     pressedElementID = null
     isPressReleased = false
 }
+export const isClickActive = () => ZKeys.isLeftMouseButtonDown() || isPressReleased
 export const isElementClicked = (elementID) => {
     if (ZKeys.isLeftMouseButtonClicked()) {
         pressedElementID = elementID
@@ -56,16 +57,29 @@ export const isElementClicked = (elementID) => {
     return true
 }
 
+export const getInput = (option, inputName = "default") => Variables.optionInputs.get(option)?.[inputName]
+export const setInput = (option, input, inputName = "default") => {
+    let inputs = Variables.optionInputs.get(option)
+    if (!inputs) {
+        inputs = {}
+        Variables.optionInputs.put(option, inputs)
+        register("gameUnload", () => {
+            Variables.optionInputs.remove(option)
+        })
+    }
+    inputs[inputName] = input
+}
+
 export const UpdateColorPickerHexCodeText = (option) => {
     if (!option.value) return
     const hexCode = GetColorPickerHexCode(option)
     UpdateInputFieldText(option, hexCode)
-    Variables.inputs[option.varname].setRGBA(option.value)
+    getInput(option).setRGBA(option.value)
 }
 export const UpdateInputFieldText = (option, newValue) => {
     if (option.value == null) return
-    if (Variables.inputs[option.varname]) {
-        Variables.inputs[option.varname].text = `${newValue}`
+    if (getInput(option)) {
+        getInput(option).setText(`${newValue}`)
     }
 }
 export const rgbToHex = (r, g, b, a = -1) => {
@@ -429,7 +443,7 @@ export const ResetColorPickerFromRGB = (option, rgb) => {
         a,
     ]
 
-    if (Variables.inputs[option.varname]) {
+    if (getInput(option)) {
         UpdateColorPickerHexCodeText(option)
     }
 }
@@ -508,6 +522,10 @@ export const setHoverArea = (x, y, width, height) => {
 export const clearHoverArea = () => {
     hoverArea = null
 }
+export const isInHoverArea = (x, y, w, h) => {
+    if (!hoverArea) return true
+    return x + w > hoverArea.x && x < hoverArea.x + hoverArea.width && y + h > hoverArea.y && y < hoverArea.y + hoverArea.height
+}
 let isMouseBlocked = false
 export const setMouseBlocked = (isBlocked) => {
     isMouseBlocked = isBlocked
@@ -575,8 +593,9 @@ export const splitIntoLines = (string, desiredLength) => {
 export const drawTooltip = (drawContext, line, x, y, colorArr, opacity) => {
     const height = 10 + 6
     const bgColor = [...colorArr.slice(0, 3), opacity]
+    const textColor = [...Variables.globalColors.text.slice(0, 3), opacity]
     ZRenderLib.drawRoundedRect(drawContext, x + 2, y - height / 2, ZRenderLib.getStringWidth(line) + 8, height, 4, bgColor)
-    ZRenderLib.drawGUIString(drawContext, line, x + 6, y - 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+    ZRenderLib.drawGUIString(drawContext, line, x + 6, y - 4, textColor, 1, false, Variables.globalConfig.globalTextShadow, 512)
 }
 export const lerp = (current, target, startTime, duration) => {
     const elapsedTime = Date.now() - startTime
@@ -606,7 +625,7 @@ const letters = [
     '`', '~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '-', '=', '+', '[', ']', '{', '}', '\\', '|', ';', ':', "'", '"', ',', '.', '<', '>', '/', '?', '_', ' ',
 ]
 const numbers = [
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.',
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '-',
 ]
 export class TextInput {
     _onGuiKey = []
@@ -649,14 +668,12 @@ export class TextInput {
                             this.callOnGuiKey()
                             break
                         }
-                        if (this.pointerIndex < this.text.length) {
-                            this.text = this.text.slice(0, this.text.length - this.pointerIndex - 1) + this.text.slice(this.text.length - this.pointerIndex, this.text.length)
+                        const cursorIndex = this.text.length - this.pointerIndex
+                        let deleteIndex = Math.max(0, cursorIndex - 1)
+                        while (ZKeys.isCtrlDown() && deleteIndex > 0 && this.text[deleteIndex - 1] != " ") {
+                            deleteIndex--
                         }
-                        if (ZKeys.isCtrlDown()) {
-                            for (let i = this.text.length - 1; i > -1 && this.text[i] != " "; i--) {
-                                this.text = this.text.slice(0, i)
-                            }
-                        }
+                        this.text = this.text.slice(0, deleteIndex) + this.text.slice(cursorIndex)
                         this.callOnGuiKey()
                         break
                     case ZKeys.getKeyCode("KEY_DELETE"):
@@ -744,6 +761,11 @@ export class TextInput {
             }),
         ]
     }
+    setText(text) {
+        this.text = text
+        this.pointerIndex = 0
+        this.allSelected = false
+    }
     removeSelectedText() {
         if (!this.allSelected) return
         this.text = ""
@@ -824,6 +846,7 @@ export class TextInput {
     callOnGuiKey() {
         if (!this.isActive) return
         this._onGuiKey.forEach(cb => cb(this.text))
+        this.pointerIndex = Math.min(this.pointerIndex, this.text.length)
     }
     onExit(cb) {
         this._onExit.push(cb)
@@ -1330,4 +1353,21 @@ export class KeybindInput {
         this.updateText()
         this.callOnChanged()
     }
+}
+
+export const UpdateGlobalColors = () => {
+    const defaultColors = Variables.colorPresets["Default"]
+    Variables.globalColors = {
+        primary: Variables.globalConfig.primaryColor ?? defaultColors.primary,
+        secondary: Variables.globalConfig.secondaryColor ?? defaultColors.secondary,
+        tertiary: Variables.globalConfig.tertiaryColor ?? defaultColors.tertiary,
+        darker: Variables.globalConfig.darkerColor ?? defaultColors.darker,
+        dark: Variables.globalConfig.darkColor ?? defaultColors.dark,
+        light: Variables.globalConfig.lightColor ?? defaultColors.light,
+        bright: Variables.globalConfig.brightColor ?? defaultColors.bright,
+        transparent: Variables.globalConfig.transparentColor ?? defaultColors.transparent,
+        text: Variables.globalConfig.textColor ?? defaultColors.text,
+        secondaryText: Variables.globalConfig.secondaryTextColor ?? defaultColors.secondaryText,
+    }
+    return Variables.globalColors
 }

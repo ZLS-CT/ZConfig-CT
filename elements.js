@@ -5,6 +5,144 @@ import * as Hud from "./hud"
 
 const insetSpacing = 1
 const doubleInsetSpacing = insetSpacing * 2
+const itemPreviewSize = 16
+const itemPreviewWidth = itemPreviewSize + 4
+const tooltipPreviewGap = 6
+const tooltipPreviewRefreshDelay = 100
+const tooltipPreviewLayouts = new Map()
+const searchHighlightColor = [255, 255, 85, 90]
+
+const getSearchableLabels = (option, config) => {
+    if (option.type == "dropdown") return option.options
+    if (option.type == "checkbox") return getOptionNames(getVisibleCheckboxOptions(option, config))
+    if (option.type == "list") return getOptionNames(option.options)
+    const labels = []
+    if (option.type == "selectionGrid") {
+        option.options.forEach(row => {
+            labels.push(row.name)
+            row.choices.forEach(choice => {
+                labels.push(choice.name)
+            })
+        })
+    }
+    return labels
+}
+
+export const getSearchMatch = (option, lowerQuery, config) => {
+    const highlightMap = new Map()
+    getSearchableLabels(option, config).forEach(label => {
+        const cleanLabel = "" + ChatLib.removeFormatting("" + label)
+        const matchIndex = cleanLabel.toLowerCase().indexOf(lowerQuery)
+        if (matchIndex == -1) return
+        highlightMap.set(label, {
+            x: ZRenderLib.getStringWidth(cleanLabel.slice(0, matchIndex)),
+            width: ZRenderLib.getStringWidth(cleanLabel.slice(matchIndex, matchIndex + lowerQuery.length)),
+        })
+    })
+    if (highlightMap.size == 0) return null
+    return {
+        highlightMap: highlightMap,
+        isFiltered: false,
+    }
+}
+
+const drawSearchHighlight = (drawContext, option, label, x, y) => {
+    if (!option.searchMatch) return
+    const highlight = option.searchMatch.highlightMap.get(label)
+    if (!highlight) return
+    ZRenderLib.drawRect(drawContext, x + highlight.x - 1, y - 1, highlight.width + 1, 10, searchHighlightColor)
+}
+
+export const isSearchFiltered = (option) => option.searchMatch != null && option.searchMatch.isFiltered
+const isMenuOpen = (option) => option.down || isSearchFiltered(option)
+const isSearchFilteredOut = (option, label) => isSearchFiltered(option) && !option.searchMatch.highlightMap.has(label)
+
+const getMenuProgress = (option) => {
+    if (isSearchFiltered(option)) return 1
+    return Utils.lerp(option.progress, option.down ? 1 : 0, option.time, 100)
+}
+
+const toggleMenu = (option, hasHiddenRows) => {
+    option.time = Date.now()
+    if (isSearchFiltered(option)) {
+        option.searchMatch.isFiltered = false
+        option.down = hasHiddenRows
+        option.progress = 1
+        return
+    }
+    option.down = !option.down
+    option.progress = (option.down ? 0 : 1)
+}
+
+export const getMenuHeight = (option, config) => {
+    if (!isMenuOpen(option)) return 0
+    if (option.type == "dropdown") return getDropdownRowCount(option) * 16
+    return getCheckboxRows(option, getVisibleCheckboxOptions(option, config)).length * checkboxRowHeight
+}
+
+const drawItemPreview = (drawContext, mx, my, x, y, option, key) => {
+    if (!option.getPreview || !Utils.isInHoverArea(x, y, itemPreviewSize, itemPreviewSize)) return
+    const item = option.getPreview(key)
+    if (!item) return
+
+    item.draw(drawContext, x, y, 1)
+    if (!Utils.isMouseover(mx, my, x, y, itemPreviewSize, itemPreviewSize)) return
+    item.showTooltip(drawContext, mx, my)
+}
+
+export const getTooltipPreviewLayout = (option, width) => {
+    const oldLayout = tooltipPreviewLayouts.get(option)
+    if (oldLayout && oldLayout.width == width) {
+        if (!oldLayout.isVisible || Date.now() - oldLayout.time < tooltipPreviewRefreshDelay) return oldLayout
+    }
+
+    const layout = {
+        time: Date.now(),
+        width: width,
+        height: 0,
+        isVisible: true,
+        entries: [],
+    }
+    let x = 0
+    let y = 0
+    let rowHeight = 0
+    option.getTooltipPreviews().forEach(item => {
+        const tooltip = item.getTooltip()
+        const scale = Math.min(1, (width - itemPreviewWidth) / tooltip.getWidth())
+        const entryWidth = itemPreviewWidth + tooltip.getWidth() * scale
+        const entryHeight = Math.max(itemPreviewSize, tooltip.getHeight() * scale)
+        if (x > 0 && x + entryWidth > width) {
+            x = 0
+            y += rowHeight + tooltipPreviewGap
+            rowHeight = 0
+        }
+        layout.entries.push({
+            item: item,
+            tooltip: tooltip,
+            x: x,
+            y: y,
+            width: entryWidth,
+            height: entryHeight,
+            scale: scale,
+        })
+        x += entryWidth + tooltipPreviewGap
+        rowHeight = Math.max(rowHeight, entryHeight)
+    })
+    layout.height = y + rowHeight
+    tooltipPreviewLayouts.set(option, layout)
+    return layout
+}
+
+export const drawTooltipPreviews = (drawContext, x, y, layout) => {
+    layout.entries.forEach(entry => {
+        const entryX = x + entry.x
+        const entryY = y + entry.y
+        entry.item.draw(drawContext, entryX, entryY, 1)
+        if (!Utils.isInHoverArea(entryX, entryY, entry.width, entry.height)) return
+        entry.tooltip.draw(drawContext, entryX + itemPreviewWidth, entryY, entry.scale)
+    })
+}
+
 function _drawSwitch(drawContext, x, y, width, height, value, progress, time) {
     const handleOffset = 1
     const handleSize = 12
@@ -25,7 +163,7 @@ function _drawSwitch(drawContext, x, y, width, height, value, progress, time) {
     ZRenderLib.drawRoundedRect(drawContext, handleX - insetSpacing, y - handleOffset - insetSpacing, handleSize + doubleInsetSpacing, handleSize + doubleInsetSpacing, 3, Variables.globalColors.tertiary)
     ZRenderLib.drawRoundedRect(drawContext, handleX, y - handleOffset, handleSize, handleSize, 2, ZRenderLib.WHITE)
 }
-export const drawSwitch = (drawContext, mx, my, x, y, option, mouseOver, onSettingsClicked) => {
+export const drawSwitch = (drawContext, mx, my, x, y, option, mouseOver) => {
     const switchWidth = 40
     const switchHeight = 10
 
@@ -33,7 +171,9 @@ export const drawSwitch = (drawContext, mx, my, x, y, option, mouseOver, onSetti
         option.time = Date.now()
         option.progress = switchWidth - 12
     }
-    _drawSwitch(drawContext, x, y, switchWidth, switchHeight, option.value, option.progress, option.time)
+    const switchX = option.getPreview ? x + itemPreviewWidth : x
+    drawItemPreview(drawContext, mx, my, x, y - 3, option, option.varname)
+    _drawSwitch(drawContext, switchX, y, switchWidth, switchHeight, option.value, option.progress, option.time)
     if (mouseOver && Utils.isElementClicked(`${option.varname}-switch`)) {
         option.value = !option.value
         option.time = Date.now()
@@ -43,43 +183,45 @@ export const drawSwitch = (drawContext, mx, my, x, y, option, mouseOver, onSetti
 }
 
 export const drawText = (drawContext, mx, my, x, y, width, option, settingsObject, mouseOver) => {
-    if (!Variables.inputs[option.varname]) {
-        Variables.inputs[option.varname] = new Utils.TextInput("Type here...", true, option.extra.number, option.extra.password)
-        if (option.value) {
-            Variables.inputs[option.varname].text = option.value
-        }
+    if (!Utils.getInput(option)) {
+        Utils.setInput(option, new Utils.TextInput("Type here...", true, option.extra.number, option.extra.password))
+        Utils.getInput(option).text = `${option.value ?? ""}`
 
-        Variables.inputs[option.varname].onGuiKey((text) => {
-            Variables.inputs[option.varname].text = text
+        Utils.getInput(option).onGuiKey((text) => {
+            Utils.getInput(option).text = text
         })
         const onExit = (text) => {
-            if (option.value == text) return
+            const newValue = option.extra.number ? parseFloat(text) || 0 : text
+            if (option.extra.number) {
+                Utils.UpdateInputFieldText(option, newValue)
+            }
+            if (option.value == newValue) return
             const oldValue = JSON.parse(JSON.stringify(option.value))
-            option.value = text
+            option.value = newValue
             settingsObject.callOnChanged(option, oldValue)
         }
-        Variables.inputs[option.varname].onExit(onExit)
-        Variables.inputs[option.varname].onEnter(onExit)
+        Utils.getInput(option).onExit(onExit)
+        Utils.getInput(option).onEnter(onExit)
     }
 
     const resetButtonWidth = 56
     const inputAreaWidth = width - resetButtonWidth
 
-    if (Variables.inputs[option.varname].isActive) {
+    if (Utils.getInput(option).isActive) {
         if (Utils.isLeftMouseButtonClicked(true) && !mouseOver) {
-            Variables.inputs[option.varname].callOnExit()
+            Utils.getInput(option).callOnExit()
         }
     } else {
         if (mouseOver && Utils.isElementClicked(`${option.varname}-input`)) {
-            Variables.inputs[option.varname].isActive = true
+            Utils.getInput(option).isActive = true
         }
     }
 
     // Draw input box
-    const textWidth = Math.min(inputAreaWidth, Variables.inputs[option.varname].getWidth() + 8)
+    const textWidth = Math.min(inputAreaWidth, Utils.getInput(option).getWidth() + 8)
     ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, textWidth + doubleInsetSpacing, 14 + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
     ZRenderLib.drawRoundedRect(drawContext, x, y, textWidth, 14, 3, Variables.globalColors.primary)
-    Variables.inputs[option.varname].draw(drawContext, x + 2, y + 1, inputAreaWidth, 12)
+    Utils.getInput(option).draw(drawContext, x + 2, y + 1, inputAreaWidth, 12)
 }
 export const drawMcColor = (drawContext, mx, my, x, y, option, mouseOver) => {
     const totalSize = 16
@@ -251,18 +393,18 @@ export const drawColor = (drawContext, mx, my, x, y, width, option, settingsObje
 
     const hexCode = Utils.GetColorPickerHexCode(option)
     const hexInputWidth = ZRenderLib.getStringWidth(hexCode) + 8
-    if (!Variables.inputs[option.varname]) {
-        Variables.inputs[option.varname] = new Utils.TextInput("Enter Hex...", false, false, false)
+    if (!Utils.getInput(option)) {
+        Utils.setInput(option, new Utils.TextInput("Enter Hex...", false, false, false))
         Utils.UpdateColorPickerHexCodeText(option)
         let toChange = option
-        Variables.inputs[option.varname].onGuiKey((text) => {
+        Utils.getInput(option).onGuiKey((text) => {
             const textU = text.replace("#", "")
             const hexDigits = ChatLib.removeFormatting(textU).toUpperCase().replace(/[^0-9A-F]/g, "").slice(0, option.extra.allowAlpha ? 8 : 6)
             text = "#" + hexDigits
-            Variables.inputs[option.varname].text = text
+            Utils.getInput(option).text = text
 
-            let rgb = Utils.hexToRgbArray(text)
-            if (rgb) {
+            if (hexDigits.length >= 6) {
+                let rgb = Utils.hexToRgbArray(text)
                 let alpha = 255
                 if (option.extra.allowAlpha) {
                     alpha = hexDigits.length == 8 ? rgb[3] : (toChange.value[3] ?? 255)
@@ -277,32 +419,28 @@ export const drawColor = (drawContext, mx, my, x, y, width, option, settingsObje
         })
 
         const onExit = (text) => {
-            if (text == "" || text == "#") {
-                Variables.inputs[option.varname].value = option.placeholder
-            }
             Utils.ResetColorPickerFromRGB(option, option.value)
+            settingsObject.callOnChanged(option)
+            option.old = null
         }
-        Variables.inputs[option.varname].onExit(onExit)
-        Variables.inputs[option.varname].onEnter(onExit)
+        Utils.getInput(option).onExit(onExit)
+        Utils.getInput(option).onEnter(onExit)
     }
 
     if (Utils.isLeftMouseButtonClicked(true) && !mouseOver) {
-        if (Variables.inputs[option.varname].isActive) {
-            option.changed = true
-            Variables.inputs[option.varname].callOnExit()
-        }
+        Utils.getInput(option).callOnExit()
     }
     if (mouseOver && Utils.isElementClicked(`${option.varname}-input`)) {
-        if (!Variables.inputs[option.varname].isActive) {
-            option.changed = true
+        if (!Utils.getInput(option).isActive) {
+            option.old = JSON.parse(JSON.stringify(option.value))
         }
-        Variables.inputs[option.varname].isActive = true
+        Utils.getInput(option).isActive = true
     }
 
     // Draw hex code input box
-    ZRenderLib.drawRoundedRect(drawContext, barX - insetSpacing, hexInputY - insetSpacing, Math.min(hexInputWidth, Math.max(80, Variables.inputs[option.varname].getWidth() + 8)) + doubleInsetSpacing, 14 + doubleInsetSpacing, 4, Variables.globalColors.primary)
-    ZRenderLib.drawRoundedRect(drawContext, barX, hexInputY, Math.min(hexInputWidth, Math.max(80, Variables.inputs[option.varname].getWidth() + 8)), 14, 3, Variables.globalColors.dark)
-    Variables.inputs[option.varname].draw(drawContext, barX + 3, hexInputY + 1, hexInputWidth, 12)
+    ZRenderLib.drawRoundedRect(drawContext, barX - insetSpacing, hexInputY - insetSpacing, Math.min(hexInputWidth, Math.max(80, Utils.getInput(option).getWidth() + 8)) + doubleInsetSpacing, 14 + doubleInsetSpacing, 4, Variables.globalColors.primary)
+    ZRenderLib.drawRoundedRect(drawContext, barX, hexInputY, Math.min(hexInputWidth, Math.max(80, Utils.getInput(option).getWidth() + 8)), 14, 3, Variables.globalColors.dark)
+    Utils.getInput(option).draw(drawContext, barX + 3, hexInputY + 1, hexInputWidth, 12)
 }
 
 export const drawButton = (drawContext, mx, my, x, y, width, option, mouseOver) => {
@@ -337,6 +475,11 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
     const sliderHeight = 12
     const handleWidth = 10
 
+    if (option.getPreview) {
+        drawItemPreview(drawContext, mx, my, x - 3, y - (itemPreviewSize - sliderHeight) / 2, option, option.varname)
+        x += itemPreviewWidth
+    }
+
     const [minVal, maxVal] = option.options
     const dif = maxVal - minVal
     const valueRatio = (option.value - minVal) / dif
@@ -350,8 +493,8 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
 
     // Draw min/max labels
     const minWidth = ZRenderLib.getStringWidth(minVal.toString())
-    ZRenderLib.drawGUIString(drawContext, minVal, x - 3, y + 2, colors.text, 1, false, textShadow, 512)
-    ZRenderLib.drawGUIString(drawContext, maxVal, x + minWidth + width + 3, y + 2, colors.text, 1, false, textShadow, 512)
+    ZRenderLib.drawGUIString(drawContext, `${minVal}`, x - 3, y + 2, colors.text, 1, false, textShadow, 512)
+    ZRenderLib.drawGUIString(drawContext, `${maxVal}`, x + minWidth + width + 3, y + 2, colors.text, 1, false, textShadow, 512)
 
     const trackX = x + minWidth
     const filledWidth = valueRatio * width
@@ -400,22 +543,19 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
     }
 
     // Initialize input field
-    let input = Variables.inputs[option.varname]
+    let input = Utils.getInput(option)
     if (!input) {
-        input = Variables.inputs[option.varname] = new Utils.TextInput("...", true, true, false)
+        input = new Utils.TextInput("...", true, true, false)
+        Utils.setInput(option, input)
         input.text = `${option.value}${option.extra.isPercent ? "%" : ""}`
 
         input.onGuiKey((text) => input.text = `${text}`)
 
         const onExit = (text) => {
-            const newValue = parseFloat(text) || minVal
-            const oldValue = JSON.parse(JSON.stringify(option.value))
-            option.value = normalizeValue(newValue, false)
-
-            if (`${option.value}` != input.text) {
-                input.text = `${option.value}${option.extra.isPercent ? "%" : ""}`
-                settingsObject.callOnChanged(option, oldValue)
-            }
+            const oldValue = option.value
+            option.value = normalizeValue(parseFloat(text) || 0)
+            input.setText(`${option.value}${option.extra.isPercent ? "%" : ""}`)
+            settingsObject.callOnChanged(option, oldValue)
         }
         input.onExit(onExit)
         input.onEnter(onExit)
@@ -440,26 +580,41 @@ export const drawSlider = (drawContext, mx, my, x, y, option, settingsObject, mo
     ZRenderLib.drawRoundedRect(drawContext, inputBoxX - 1, y, currentValueWidth, sliderHeight, 3, primaryColor)
     input.draw(drawContext, inputBoxX + 1, y + 0.5, currentValueWidth, sliderHeight)
 }
+export const getDropdownWidth = (option) => Math.max(80, Utils.getLongest(option.options).width + 24)
+
+const getDropdownRowCount = (option) => {
+    let rowCount = 0
+    option.options.forEach(str => {
+        if (isSearchFilteredOut(option, str)) return
+        rowCount++
+    })
+    return rowCount
+}
+
 export const drawDropdown = (drawContext, mx, my, x, y, option, mouseOver) => {
-    const progress = Utils.lerp(option.progress, option.down ? 1 : 0, option.time, 100)
-    const w = Math.max(80, Utils.getLongest(option.options).width + 24)
+    const progress = getMenuProgress(option)
+    const isOpen = isMenuOpen(option)
+    const rowCount = getDropdownRowCount(option)
+    const hasHiddenRows = rowCount < option.options.length
+    const w = getDropdownWidth(option)
 
     // Draw option outline
-    ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, w + doubleInsetSpacing, 16 * (option.down ? option.options.length + 1 : 1) * (progress || 1) + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
+    ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, w + doubleInsetSpacing, 16 * (isOpen ? rowCount + 1 : 1) * (progress || 1) + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
 
     // Draw main dropdown box and selected option
-    let mainFlatCorners = (option.down) ? ZRenderLib.BOTTOM_FLAT_CORNERS : ZRenderLib.FlattenRoundedRectCorner.NONE
+    let mainFlatCorners = isOpen ? ZRenderLib.BOTTOM_FLAT_CORNERS : ZRenderLib.FlattenRoundedRectCorner.NONE
     ZRenderLib.drawRoundedRect(drawContext, x, y, w, 16, 3, Variables.globalColors.primary, mainFlatCorners)
     ZRenderLib.drawGUIString(drawContext, option.extra.selection ? option.value : option.options[option.value ?? 0], x + 4, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
-    ZRenderLib.drawGUIString(drawContext, option.down ? "▲" : "▼", x + w - 8, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+    ZRenderLib.drawGUIString(drawContext, isOpen && !hasHiddenRows ? "▲" : "▼", x + w - 8, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
     option.hovered = Utils.isMouseover(mx, my, x, y, w, 16)
-    if (option.down || progress) {
+    if (isOpen || progress) {
         let ii = 1
         option.options.forEach((str, i) => {
-            let mOver = option.down && Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
+            if (isSearchFilteredOut(option, str)) return
+            let mOver = isOpen && Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
             if (mOver && Utils.isElementClicked(`${option.varname}-option-${i}`)) {
-                option.value = option.extra.selection ? str : ii - 1
+                option.value = option.extra.selection ? str : i
                 option.time = Date.now()
                 option.progress = 1
                 option.changed = true
@@ -476,20 +631,21 @@ export const drawDropdown = (drawContext, mx, my, x, y, option, mouseOver) => {
                 hoverColor = Variables.globalColors.dark
             }
 
-            let itemFlatCorners = (i == option.options.length - 1) ? ZRenderLib.TOP_FLAT_CORNERS : ZRenderLib.ALL_FLAT_CORNERS
+            let itemFlatCorners = (ii == rowCount) ? ZRenderLib.TOP_FLAT_CORNERS : ZRenderLib.ALL_FLAT_CORNERS
             ZRenderLib.drawRoundedRect(drawContext, x, y + ii * 16 * progress, w, 16, 4, hoverColor, itemFlatCorners)
 
             // Draw divider line
             ZRenderLib.drawRect(drawContext, x, y + ii * 16 * progress, w, 1, Variables.globalColors.primary)
 
             // Draw currently selected square
-            if ((option.extra.selection && option.value == str) || (!option.extra.selection && option.value == ii - 1)) {
+            if ((option.extra.selection && option.value == str) || (!option.extra.selection && option.value == i)) {
                 ZRenderLib.drawRoundedRect(drawContext, x + 3, y + 3 + ii * 16 * progress, 10, 10, 3, Variables.globalColors.primary)
                 ZRenderLib.drawGUIString(drawContext, "§l✓", x + 6, y + 3 + ii * 16 * progress, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             }
 
             // Draw option text
             if (progress > 0.9) {
+                drawSearchHighlight(drawContext, option, str, x + 16, y + 5 + ii * 16 * progress)
                 ZRenderLib.drawGUIString(drawContext, str, x + 16, y + 5 + ii * 16 * progress, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             }
             ii++
@@ -497,46 +653,38 @@ export const drawDropdown = (drawContext, mx, my, x, y, option, mouseOver) => {
     }
 
     if (mouseOver && Utils.isElementClicked(`${option.varname}-dropdown`)) {
-        option.down = !option.down
-        option.time = Date.now()
-        option.progress = (option.down ? 0 : 1)
+        toggleMenu(option, hasHiddenRows)
     }
 }
 
+export const isKeybindActiveInMenus = (option) => {
+    return option.extra.showActivateInMenusToggle ? option.extraPersistent.activateInMenus : option.extra.activateInMenus
+}
 export const setupKeybind = (option, settingsObject) => {
-    if (!Variables.inputs[option.varname]) {
-        let activateInMenus = option.extra.activateInMenus || option.extraPersistent.activateInMenus
-        Variables.inputs[option.varname] = new Utils.KeybindInput(
+    if (!Utils.getInput(option)) {
+        Utils.setInput(option, new Utils.KeybindInput(
             option.placeholder,
             option.value,
             option.extraPersistent.isMouseKey,
             option.extraPersistent.modifiers,
-            activateInMenus,
+            isKeybindActiveInMenus(option),
             option.onPress,
-        )
+        ))
 
-        Variables.inputs[option.varname].onChanged((keyName, isMouseKey, modifiers) => {
+        Utils.getInput(option).onChanged((keyName, isMouseKey, modifiers) => {
             option.old = JSON.parse(JSON.stringify(option.value))
             option.value = keyName
             option.extraPersistent.isMouseKey = isMouseKey
             option.extraPersistent.modifiers = modifiers
-
-            settingsObject.data.persistent[option.varname].value = keyName
-            settingsObject.data.persistent[option.varname].extraPersistent = {
-                isMouseKey,
-                modifiers,
-                activateInMenus,
-            }
             settingsObject.callOnChanged(option)
         })
         option.isSetup = true
     }
 }
 export const drawKeybind = (drawContext, mx, my, x, y, width, option, settingsObject, mouseOver) => {
-    const textWidth = Math.min(width, Variables.inputs[option.varname].getWidth() + 8)
+    const textWidth = Math.min(width, Utils.getInput(option).getWidth() + 8)
     option.hovered = Utils.isMouseover(mx, my, x, y, textWidth, 16)
 
-    let activateInMenus = option.extra.activateInMenus || option.extraPersistent.activateInMenus
     let isToggleHovered = false
     if (option.extra.showActivateInMenusToggle) {
         const toggleWidth = 32
@@ -558,26 +706,23 @@ export const drawKeybind = (drawContext, mx, my, x, y, width, option, settingsOb
             option.time = Date.now()
             option.progress = 0
             option.changed = true
-            Variables.inputs[option.varname].activateInMenus = option.extraPersistent.activateInMenus
+            Utils.getInput(option).activateInMenus = option.extraPersistent.activateInMenus
         }
     }
 
-    if (Variables.inputs[option.varname].isActive) {
+    if (Utils.getInput(option).isActive) {
         if (Utils.isLeftMouseButtonClicked(true) && !mouseOver) {
-            Variables.inputs[option.varname].callOnChanged()
+            Utils.getInput(option).callOnChanged()
         }
     } else {
         if ((mouseOver && !isToggleHovered) && Utils.isElementClicked(`${option.varname}-input`)) {
-            Variables.inputs[option.varname].isActive = true
+            Utils.getInput(option).isActive = true
         }
     }
 
     ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, textWidth + doubleInsetSpacing, 16 + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
     ZRenderLib.drawRoundedRect(drawContext, x, y, textWidth, 16, 3, Variables.globalColors.primary)
-    Variables.inputs[option.varname].draw(drawContext, x + 2, y + 2)
-    if (activateInMenus) {
-        Variables.inputs[option.varname].activateInMenus = activateInMenus
-    }
+    Utils.getInput(option).draw(drawContext, x + 2, y + 2)
 }
 
 const getOptionNames = (optionList) => {
@@ -646,6 +791,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
         // Lines
         if (option.clicked?.[0] != arr[0]) {
             let realLinePrefix = option.extra.lineIndices ? `${option.value[arr[1]] + 1} §8| §r` : linePrefix
+            drawSearchHighlight(drawContext, option, arr[0], x + lineOffsetX + ZRenderLib.getStringWidth(realLinePrefix), rY)
             ZRenderLib.drawGUIString(drawContext, `${realLinePrefix}${arr[0]}`, x + lineOffsetX, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             ZRenderLib.drawGUIString(drawContext, "⤬", x + width - 10, rY, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
         }
@@ -719,6 +865,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
             }
 
             // Lines
+            drawSearchHighlight(drawContext, option, arr[0], optionBoxX + 4 + ZRenderLib.getStringWidth("+ "), optionBoxY + 2)
             ZRenderLib.drawGUIString(drawContext, `+ ${arr[0]}`, optionBoxX + 4, optionBoxY + 2, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             i++
         })
@@ -737,10 +884,10 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
 
     const TryAddNewListValue = () => {
         if (isOverLimit) return
-        const newValue = Variables.inputs[option.varname].text
+        const newValue = Utils.getInput(option).text
         if (newValue == "") return
         if (getOptionNames(option.options).includes(newValue)) return
-        Variables.inputs[option.varname].text = ""
+        Utils.getInput(option).setText("")
 
         option.old = JSON.parse(JSON.stringify(option.value))
         option.options.push([newValue, newValue])
@@ -748,15 +895,19 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
         option.changed = true
     }
 
-    if (!Variables.inputs[option.varname]) {
-        Variables.inputs[option.varname] = new Utils.TextInput("Type here...", true, false, false)
-        Variables.inputs[option.varname].onGuiKey((text) => {
-            Variables.inputs[option.varname].text = text
+    if (!Utils.getInput(option)) {
+        Utils.setInput(option, new Utils.TextInput("Type here...", true, false, false))
+        Utils.getInput(option).onGuiKey((text) => {
+            Utils.getInput(option).text = text
         })
 
-        Variables.inputs[option.varname].onEnter((text) => {
-            TryAddNewListValue()
+        Utils.getInput(option).onEnter((text) => {
+            option.isAddRequested = true
         })
+    }
+    if (option.isAddRequested) {
+        option.isAddRequested = false
+        TryAddNewListValue()
     }
 
     const buttonLabel = "Add"
@@ -782,7 +933,7 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
 
     const textBoxX = x + 1 + buttonWidth + 8
     const textBoxY = buttonY + 1
-    const textBoxWidth = Math.min(width, Math.max(80, Variables.inputs[option.varname].getWidth() + 8))
+    const textBoxWidth = Math.min(width, Math.max(80, Utils.getInput(option).getWidth() + 8))
     const textBoxHeight = 14
     const isTextBoxHover = !isOverLimit && Utils.isMouseover(mx, my, textBoxX, textBoxY, textBoxWidth, textBoxHeight)
     if (isButtonHover || isTextBoxHover) {
@@ -790,23 +941,23 @@ export const drawList = (drawContext, mx, my, x, y, option, mouseOver) => {
     }
 
     if (isOverLimit) {
-        if (Variables.inputs[option.varname].isActive) {
-            Variables.inputs[option.varname].callOnExit()
+        if (Utils.getInput(option).isActive) {
+            Utils.getInput(option).callOnExit()
         }
-    } else if (Variables.inputs[option.varname].isActive) {
+    } else if (Utils.getInput(option).isActive) {
         if (Utils.isLeftMouseButtonClicked(true) && !isTextBoxHover) {
-            Variables.inputs[option.varname].callOnExit()
+            Utils.getInput(option).callOnExit()
         }
     } else if (isTextBoxHover) {
         if (Utils.isElementClicked(`${option.varname}-input`)) {
-            Variables.inputs[option.varname].isActive = true
+            Utils.getInput(option).isActive = true
         }
     }
 
     const textBoxOuterColor = isOverLimit ? Variables.globalColors.dark : Variables.globalColors.primary
     ZRenderLib.drawRoundedRect(drawContext, textBoxX - insetSpacing, textBoxY - insetSpacing, textBoxWidth + doubleInsetSpacing, textBoxHeight + doubleInsetSpacing, 4, textBoxOuterColor)
     ZRenderLib.drawRoundedRect(drawContext, textBoxX, textBoxY, textBoxWidth, textBoxHeight, 3, Variables.globalColors.dark)
-    Variables.inputs[option.varname].draw(drawContext, textBoxX + 2, textBoxY + 1, width, 12)
+    Utils.getInput(option).draw(drawContext, textBoxX + 2, textBoxY + 1, width, 12)
 }
 const NOTE_WRAP_WIDTH = 180
 const NOTE_PREFIX = "§7"
@@ -888,28 +1039,29 @@ export const getUnorderedListLineCount = (option) => {
 export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mouseOver, drawTooltip) => {
     const notesEnabled = !!getListNotes(option)
     const TryAddNewListValue = () => {
-        const newValue = Variables.inputs[option.varname].text
+        const newValue = Utils.getInput(option).text
         if (notesEnabled && option.noteTarget != null) {
+            option.old = JSON.parse(JSON.stringify(option.value))
             setUnorderedListNote(option, option.noteTarget, newValue)
             option.noteTarget = null
-            Variables.inputs[option.varname].text = ""
+            Utils.getInput(option).setText("")
             return
         }
         if (newValue == "") return
         if (option.value.includes(newValue)) return
-        Variables.inputs[option.varname].text = ""
+        Utils.getInput(option).setText("")
         option.old = JSON.parse(JSON.stringify(option.value))
         option.value.push(newValue)
         option.changed = true
     }
-    if (!Variables.inputs[option.varname]) {
-        Variables.inputs[option.varname] = new Utils.TextInput("Type here...", true, false, false)
-        Variables.inputs[option.varname].onGuiKey((text) => {
+    if (!Utils.getInput(option)) {
+        Utils.setInput(option, new Utils.TextInput("Type here...", true, false, false))
+        Utils.getInput(option).onGuiKey((text) => {
             const shouldUppercase = option.extra.uppercase && option.noteTarget == null
-            Variables.inputs[option.varname].text = shouldUppercase ? text.toUpperCase() : text
+            Utils.getInput(option).text = shouldUppercase ? text.toUpperCase() : text
         })
 
-        Variables.inputs[option.varname].onEnter((text) => {
+        Utils.getInput(option).onEnter((text) => {
             TryAddNewListValue()
         })
     }
@@ -978,10 +1130,10 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
             if (Utils.isElementClicked(`${option.varname}-note-${line}`)) {
                 if (option.noteTarget == line) {
                     option.noteTarget = null
-                    Variables.inputs[option.varname].text = ""
+                    Utils.getInput(option).setText("")
                 } else {
                     option.noteTarget = line
-                    Variables.inputs[option.varname].text = getUnorderedListNote(option, line) || ""
+                    Utils.getInput(option).setText(getUnorderedListNote(option, line) || "")
                 }
             }
         }
@@ -1009,26 +1161,26 @@ export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mous
 
     const textBoxX = x + 1 + buttonWidth + 8
     const textBoxY = buttonY + 1
-    const textBoxWidth = Math.min(boxWidth, Math.max(80, Variables.inputs[option.varname].getWidth() + 8))
+    const textBoxWidth = Math.min(boxWidth, Math.max(80, Utils.getInput(option).getWidth() + 8))
     const textBoxHeight = 14
     const isTextBoxHover = Utils.isMouseover(mx, my, textBoxX, textBoxY, textBoxWidth, textBoxHeight)
     if (isButtonHover || isTextBoxHover) {
         option.hovered = true
     }
 
-    if (Variables.inputs[option.varname].isActive) {
+    if (Utils.getInput(option).isActive) {
         if (Utils.isLeftMouseButtonClicked(true) && !isTextBoxHover) {
-            Variables.inputs[option.varname].callOnExit()
+            Utils.getInput(option).callOnExit()
         }
     } else if (isTextBoxHover) {
         if (Utils.isElementClicked(`${option.varname}-input`)) {
-            Variables.inputs[option.varname].isActive = true
+            Utils.getInput(option).isActive = true
         }
     }
 
     ZRenderLib.drawRoundedRect(drawContext, textBoxX - insetSpacing, textBoxY - insetSpacing, textBoxWidth + doubleInsetSpacing, textBoxHeight + doubleInsetSpacing, 4, Variables.globalColors.primary)
     ZRenderLib.drawRoundedRect(drawContext, textBoxX, textBoxY, textBoxWidth, textBoxHeight, 3, Variables.globalColors.dark)
-    Variables.inputs[option.varname].draw(drawContext, textBoxX + 2, textBoxY + 1, boxWidth, 12)
+    Utils.getInput(option).draw(drawContext, textBoxX + 2, textBoxY + 1, boxWidth, 12)
 }
 export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, config) => {
     const hud = Hud.getHudForOption(option)
@@ -1056,44 +1208,64 @@ export const drawHud = (drawContext, mx, my, x, y, width, option, mouseOver, con
     }
 }
 
-export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOver) => {
+export const checkboxRowHeight = 17
+const getVisibleCheckboxOptions = (option, config) => {
     const visibleOptions = []
     option.options.forEach(opt => {
         const extra = opt[3]
         if (extra?.requires && !config.checkDependencies(extra.requires)) return
         visibleOptions.push(opt)
     })
+    return visibleOptions
+}
+const getCheckboxRows = (option, visibleOptions) => {
+    if (!isSearchFiltered(option)) return visibleOptions
+    const rows = []
+    visibleOptions.forEach(opt => {
+        if (isSearchFilteredOut(option, opt[0])) return
+        rows.push(opt)
+    })
+    return rows
+}
+const _getCheckboxWidth = (option, visibleOptions) => {
+    const previewWidth = option.getPreview ? itemPreviewWidth : 0
+    return Math.max(80, Utils.getLongest(getOptionNames(visibleOptions)).width + 24 + previewWidth)
+}
+export const getCheckboxWidth = (option, config) => _getCheckboxWidth(option, getVisibleCheckboxOptions(option, config))
 
-    const progress = Utils.lerp(option.progress, option.down ? 1 : 0, option.time, 100)
-    const w = Math.max(80, Utils.getLongest(getOptionNames(visibleOptions)).width + 24)
+export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOver) => {
+    const visibleOptions = getVisibleCheckboxOptions(option, config)
+    const rows = getCheckboxRows(option, visibleOptions)
+    const hasHiddenRows = rows.length < visibleOptions.length
+    const progress = getMenuProgress(option)
+    const isOpen = isMenuOpen(option)
+    const w = _getCheckboxWidth(option, visibleOptions)
+    const contentX = option.getPreview ? x + itemPreviewSize + 2 : x
 
-    ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, w + doubleInsetSpacing, 16 * (option.down ? visibleOptions.length + 1 : 1) * (progress || 1) + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
+    ZRenderLib.drawRoundedRect(drawContext, x - insetSpacing, y - insetSpacing, w + doubleInsetSpacing, (isOpen ? 16 + checkboxRowHeight * rows.length : 16) * (progress || 1) + doubleInsetSpacing, 4, Variables.globalColors.tertiary)
 
     // Draw option outline
-    let selectedLabel = option.value[0]
-    if (option.value.length == 0) {
-        selectedLabel = "None"
-    } else if (option.value.length > 1) {
-        selectedLabel = `... (${option.value.length})`
-    } else {
-        for (let i = 0; i < option.options.length; i++) {
-            let opt = option.options[i]
-            if (opt[1] == option.value[0]) {
-                selectedLabel = opt[0]
-                break
-            }
-        }
+    const selectedNames = []
+    visibleOptions.forEach(([prettyName, varName]) => {
+        if (!option.value.includes(varName)) return
+        selectedNames.push(prettyName)
+    })
+    let selectedLabel = "None"
+    if (selectedNames.length == 1) {
+        selectedLabel = selectedNames[0]
+    } else if (selectedNames.length > 1) {
+        selectedLabel = `... (${selectedNames.length})`
     }
-    let mainFlatCorners = (option.down) ? ZRenderLib.BOTTOM_FLAT_CORNERS : ZRenderLib.FlattenRoundedRectCorner.NONE
+    let mainFlatCorners = isOpen ? ZRenderLib.BOTTOM_FLAT_CORNERS : ZRenderLib.FlattenRoundedRectCorner.NONE
     ZRenderLib.drawRoundedRect(drawContext, x, y, w, 16, 4, Variables.globalColors.primary, mainFlatCorners)
     ZRenderLib.drawGUIString(drawContext, selectedLabel, x + 4, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
-    ZRenderLib.drawGUIString(drawContext, option.down ? "▲" : "▼", x + w - 8, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+    ZRenderLib.drawGUIString(drawContext, isOpen && !hasHiddenRows ? "▲" : "▼", x + w - 8, y + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
     option.hovered = Utils.isMouseover(mx, my, x, y, w, 16)
-    if (option.down || progress) {
-        let ii = 1
-        visibleOptions.forEach(([prettyName, varName], i) => {
-            let mOver = option.down && Utils.isMouseover(mx, my, x, y + ii * 16 * progress, w, 16)
+    if (isOpen || progress) {
+        rows.forEach(([prettyName, varName], i) => {
+            const rowY = y + (16 + i * checkboxRowHeight) * progress
+            let mOver = isOpen && Utils.isMouseover(mx, my, x, rowY, w, checkboxRowHeight)
             if (mOver && Utils.isElementClicked(`${option.varname}-option-${i}`)) {
                 if (option.value.includes(varName)) {
                     const newValue = []
@@ -1121,30 +1293,29 @@ export const drawCheckbox = (drawContext, mx, my, x, y, option, config, mouseOve
                 hoverColor = Variables.globalColors.dark
             }
 
-            let itemFlatCorners = (i == visibleOptions.length - 1) ? ZRenderLib.TOP_FLAT_CORNERS : ZRenderLib.ALL_FLAT_CORNERS
-            ZRenderLib.drawRoundedRect(drawContext, x, y + ii * 16 * progress, w, 16, 4, hoverColor, itemFlatCorners)
+            let itemFlatCorners = (i == rows.length - 1) ? ZRenderLib.TOP_FLAT_CORNERS : ZRenderLib.ALL_FLAT_CORNERS
+            ZRenderLib.drawRoundedRect(drawContext, x, rowY, w, checkboxRowHeight, 4, hoverColor, itemFlatCorners)
 
             // Draw divider line
-            ZRenderLib.drawRect(drawContext, x, y + ii * 16 * progress, w, 1, Variables.globalColors.primary)
+            ZRenderLib.drawRect(drawContext, x, rowY, w, 1, Variables.globalColors.primary)
 
             // Draw currently selected square
             if (option.value.includes(varName)) {
-                ZRenderLib.drawRoundedRect(drawContext, x + 3, y + 3 + ii * 16 * progress, 10, 10, 3, Variables.globalColors.primary)
-                ZRenderLib.drawGUIString(drawContext, "§l✓", x + 6, y + 3 + ii * 16 * progress, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+                ZRenderLib.drawRoundedRect(drawContext, contentX + 3, rowY + 4, 10, 10, 3, Variables.globalColors.primary)
+                ZRenderLib.drawGUIString(drawContext, "§l✓", contentX + 6, rowY + 4, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
             }
 
             // Draw option text
             if (progress > 0.9) {
-                ZRenderLib.drawGUIString(drawContext, prettyName, x + 16, y + 5 + ii * 16 * progress, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+                drawSearchHighlight(drawContext, option, prettyName, contentX + 16, rowY + 5)
+                ZRenderLib.drawGUIString(drawContext, prettyName, contentX + 16, rowY + 5, Variables.globalColors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+                drawItemPreview(drawContext, mx, my, x + 2, rowY + 1, option, varName)
             }
-            ii++
         })
     }
 
     if (mouseOver && Utils.isElementClicked(`${option.varname}-dropdown`)) {
-        option.down = !option.down
-        option.time = Date.now()
-        option.progress = (option.down ? 0 : 1)
+        toggleMenu(option, hasHiddenRows)
     }
 }
 
@@ -1193,11 +1364,10 @@ const removeGridItem = (rowValue, item) => {
     })
 }
 const getGridInput = (option, mode) => {
-    return Variables.inputs[`${option.varname}-${mode}`]
+    return Utils.getInput(option, mode)
 }
 const clearGridInput = (input) => {
-    input.text = ""
-    input.pointerIndex = 0
+    input.setText("")
 }
 const tryAddGridItem = (option, mode) => {
     const input = getGridInput(option, mode)
@@ -1210,6 +1380,7 @@ const tryAddGridItem = (option, mode) => {
 
     const rowValue = option.value[option.openRowKey]
     if (rowValue[mode].includes(item)) return
+    option.old = JSON.parse(JSON.stringify(option.value))
     removeGridItem(rowValue, item)
     rowValue[mode].push(item)
     option.changed = true
@@ -1224,7 +1395,7 @@ const setupGridInputs = (option) => {
         input.onEnter((text) => {
             tryAddGridItem(option, mode)
         })
-        Variables.inputs[`${option.varname}-${mode}`] = input
+        Utils.setInput(option, input, mode)
     })
 }
 const toggleGridEditor = (option, rowKey) => {
@@ -1282,6 +1453,7 @@ export const getSelectionGridLayout = (option, width, config) => {
     }
     if (!layout.isEnabled) return layout
 
+    const previewWidth = option.getPreview ? itemPreviewWidth : 0
     let nameWidth = 0
     option.options.forEach(row => {
         nameWidth = Math.max(nameWidth, Math.ceil(ZRenderLib.getStringWidth(row.name)))
@@ -1299,13 +1471,15 @@ export const getSelectionGridLayout = (option, width, config) => {
 
     if (layout.isCompact) {
         const chipWidth = nameWidth + 8
-        const columnWidth = chipWidth + gridGap + gridCompactButtonWidth + gridGap * 3
+        const columnWidth = previewWidth + chipWidth + gridGap + gridCompactButtonWidth + gridGap * 3
         const columnCount = Math.max(1, Math.floor((width + gridGap * 3) / columnWidth))
         let lineRows = []
         option.options.forEach((row, index) => {
-            const x = lineRows.length * columnWidth
+            const previewX = lineRows.length * columnWidth
+            const x = previewX + previewWidth
             layout.rows.push({
                 row: row,
+                previewX: previewX,
                 y: y,
                 chips: [
                     { choice: row.choices[0], label: row.name, x: x, y: y, width: chipWidth },
@@ -1321,7 +1495,7 @@ export const getSelectionGridLayout = (option, width, config) => {
         })
     } else {
         const buttonWidth = getChipWidth("Items (00)")
-        const chipStartX = nameWidth + 8
+        const chipStartX = previewWidth + nameWidth + 8
         const chipEndX = width - buttonWidth - gridGap * 2
         option.options.forEach(row => {
             const rowY = y
@@ -1338,6 +1512,7 @@ export const getSelectionGridLayout = (option, width, config) => {
             })
             layout.rows.push({
                 row: row,
+                previewX: 0,
                 y: rowY,
                 chips: chips,
                 buttonX: width - buttonWidth,
@@ -1383,6 +1558,7 @@ export const drawSelectionGrid = (drawContext, mx, my, x, headerY, y, option, la
         ZRenderLib.drawRoundedRect(drawContext, chipX - insetSpacing, chipY - insetSpacing, width + doubleInsetSpacing, gridChipHeight + doubleInsetSpacing, 4, outlineColor)
         ZRenderLib.drawRoundedRect(drawContext, chipX, chipY, width, gridChipHeight, 3, chipColor)
         const textX = chipX + Math.floor((width - ZRenderLib.getStringWidth(label)) / 2)
+        drawSearchHighlight(drawContext, option, label, textX, chipY + 2)
         ZRenderLib.drawGUIString(drawContext, label, textX, chipY + 2, textColor, 1, false, textShadow, 512)
         return isEnabled && isHovered && Utils.isElementClicked(`${option.varname}-${clickID}`)
     }
@@ -1418,8 +1594,11 @@ export const drawSelectionGrid = (drawContext, mx, my, x, headerY, y, option, la
         const row = rowLayout.row
         const rowValue = option.value[row.key]
         const rowY = y + rowLayout.y
+        drawItemPreview(drawContext, mx, my, x + rowLayout.previewX, rowY - 2, option, row.key)
         if (!layout.isCompact) {
-            ZRenderLib.drawGUIString(drawContext, row.name, x, rowY + 2, colors.text, 1, false, textShadow, 512)
+            const nameX = option.getPreview ? x + itemPreviewWidth : x
+            drawSearchHighlight(drawContext, option, row.name, nameX, rowY + 2)
+            ZRenderLib.drawGUIString(drawContext, row.name, nameX, rowY + 2, colors.text, 1, false, textShadow, 512)
         }
 
         rowLayout.chips.forEach(chip => {

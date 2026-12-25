@@ -69,15 +69,15 @@ const SaveColorPreset = (presetName, presetData, overwrite, sendChatMessage) => 
     if (!presetName) throw "Invalid preset name."
     if (!presetData) throw "Invalid preset data."
 
-    const outputFolder = new File(`${modulesFolderPath}/${Variables.moduleName}/ColorPresets/`)
+    const outputFolder = new JavaFile(`${modulesFolderPath}/${Variables.moduleName}/ColorPresets/`)
     if (!outputFolder.exists()) {
         outputFolder.mkdirs()
     }
 
-    const outputFile = new File(`${outputFolder}/${presetName}.json`)
-    if (FileLib.exists(outputFile) && !overwrite) throw "Preset with name already exists."
+    const outputFilePath = `${outputFolder.getPath()}/${presetName}.json`
+    if (FileLib.exists(outputFilePath) && !overwrite) throw "Preset with name already exists."
 
-    FileLib.write(outputFile, JSON.stringify(presetData, null, 4))
+    FileLib.write(outputFilePath, JSON.stringify(presetData, null, 4))
     RefreshPresets()
 
     if (!sendChatMessage) return
@@ -90,19 +90,20 @@ const DeletePreset = (presetName) => {
         return
     }
 
-    const outputFolder = new File(`${modulesFolderPath}/${Variables.moduleName}/ColorPresets/`)
+    const outputFolder = new JavaFile(`${modulesFolderPath}/${Variables.moduleName}/ColorPresets/`)
     if (!outputFolder.exists()) {
         ChatMessage(`&7[&aZConfig&7] &6-> &cPreset folder not found!`)
         return
     }
 
-    const outputFile = new File(`${outputFolder}/${presetName}.json`)
-    if (!FileLib.exists(outputFile)) {
+    const outputFilePath = `${outputFolder.getPath()}/${presetName}.json`
+    if (!FileLib.exists(outputFilePath)) {
         ChatMessage(`&7[&aZConfig&7] &6-> &cPreset file not found!`)
         return
     }
 
-    FileLib.delete(outputFile)
+    FileLib.delete(outputFilePath)
+    RefreshPresets()
     ChatMessage(`&7[&aZConfig&7] &6-> &aSuccessfully deleted preset &7\`&e${presetName}&7\`!`)
 }
 
@@ -233,7 +234,7 @@ function Command_HandleImportPreset(encodedPreset, overwrite) {
         SaveColorPreset(decodedPreset.presetName, presetData, overwrite, false)
         ChatMessage(`&7[&aZConfig&7] &6-> &aSuccessfully imported preset &7\`&e${decodedPreset.presetName}&7\`&a!`)
     } catch (e) {
-        ChatMessage(`&7[&aZConfig&7] &6-> &cFailed to import preset: &7\`${e.message}&7\``)
+        ChatMessage(`&7[&aZConfig&7] &6-> &cFailed to import preset: &7\`${e.message || e}&7\``)
     }
 }
 function Command_HandleExportPreset(presetName) {
@@ -282,7 +283,7 @@ function Command_HandleListPresets() {
                 text: `&6[Export]`,
                 clickEvent: {
                     action: "run_command",
-                    value: `/zconfigpreset export ${presetName}`,
+                    value: `/zconfigpreset export "${presetName}"`,
                 },
                 hoverEvent: {
                     action: "show_text",
@@ -294,7 +295,7 @@ function Command_HandleListPresets() {
                 text: `&6[Delete]`,
                 clickEvent: {
                     action: "run_command",
-                    value: `/zconfigpreset delete ${presetName}`,
+                    value: `/zconfigpreset delete "${presetName}"`,
                 },
                 hoverEvent: {
                     action: "show_text",
@@ -585,3 +586,5 @@ const globalConfig = new ZConfigSettings(Variables.globalConfigName, "ZConfig", 
             SaveColorPreset(globalConfig.customColorPresetName, currentPreset, true, true)
         },
     })
+
+Utils.UpdateGlobalColors()

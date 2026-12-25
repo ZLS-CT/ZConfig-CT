@@ -1,5 +1,5 @@
 import * as ZRenderLib from "../ZRenderLib/index"
-import { modulesFolderPath } from "ZCore"
+import { modulesFolderPath, GetJavaClass, KeepOnReload } from "ZCore"
 
 export class ExportableValue {
     constructor(initial) {
@@ -101,6 +101,6 @@ export const GetPresetDataFromName = (presetName) => {
     return null
 }
 
-export const inputs = {}
+export const optionInputs = KeepOnReload("optionInputs", new (GetJavaClass("java.util.concurrent.ConcurrentHashMap"))())
 export let globalColors = new ExportableValue(colorPresets["Default"])
 export let globalConfig = null

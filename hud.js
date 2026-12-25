@@ -1,5 +1,5 @@
 import * as ZRenderLib from "../ZRenderLib/index"
-import { PlaySound } from "ZCore"
+import { PlaySound, KeepOnReload } from "ZCore"
 import * as Variables from "./variables"
 
 export const MIN_SCALE = 0.25
@@ -24,9 +24,9 @@ const ANCHORS = {
     "bottom-right": [1, 1],
 }
 
-const huds = []
-const hudsByOption = new Map()
-const hudsById = new Map()
+const huds = KeepOnReload("huds", [])
+const hudsByOption = KeepOnReload("hudsByOption", new Map())
+const hudsById = KeepOnReload("hudsById", new Map())
 const textWidthCache = new Map()
 let isEditorOpen = () => false
 let chatTargets = []
@@ -107,6 +107,7 @@ export const pickAnchor = (center, size) => {
     return 0.5
 }
 
+const PREVIEW_REFRESH_DELAY = 100
 const ATTACH_KEYS = ["parentX", "parentY", "selfX", "selfY", "x", "y"]
 
 const copyAttach = (attach) => attach ? {
@@ -207,6 +208,8 @@ export class HudElement {
         this.id = `${config.moduleName}:${option.varname}`
         this.defaults = createDefaultState(def)
         this.rect = { x: 0, y: 0, width: 0, height: 0, scale: 1, minimized: false, radius: 0 }
+        this.previewContent = null
+        this.previewTime = 0
         option.placeholder = copyState(this.defaults)
         option.value = normalizeState(option.value, this.defaults)
     }
@@ -283,7 +286,13 @@ export class HudElement {
     }
 
     getContent(preview) {
-        return this.def.content(preview) ?? null
+        if (!preview) return this.def.content(false) ?? null
+        const now = Date.now()
+        if (now - this.previewTime >= PREVIEW_REFRESH_DELAY) {
+            this.previewContent = this.def.content(true) ?? null
+            this.previewTime = now
+        }
+        return this.previewContent
     }
 
     minimizedWidth() {
@@ -421,11 +430,29 @@ export const drawIconButton = (drawContext, rect, icon, hovered) => {
     }
 }
 
+const addHud = (hud) => {
+    huds.push(hud)
+    hudsById.set(hud.id, hud)
+}
+
+const removeHud = (hud) => {
+    const index = huds.indexOf(hud)
+    if (index != -1) huds.splice(index, 1)
+    if (hudsById.get(hud.id) == hud) hudsById.delete(hud.id)
+}
+
 export const registerHud = (option, config, def) => {
     const hud = new HudElement(option, config, def)
-    huds.push(hud)
     hudsByOption.set(option, hud)
-    hudsById.set(hud.id, hud)
+    if (hudsById.has(hud.id)) {
+        register("gameLoad", () => addHud(hud))
+    } else {
+        addHud(hud)
+    }
+    register("gameUnload", () => {
+        removeHud(hud)
+        hudsByOption.delete(option)
+    })
     return hud
 }
 

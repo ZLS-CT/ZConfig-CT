@@ -115,5 +115,8 @@ export class FeedbackBox {
         if (this.drawButton(drawContext, mx, my, sendButtonX, buttonY, "Send", canSend)) {
             this.submit()
         }
+        if (!Utils.isMouseover(mx, my, x, y, width, height) && Utils.isElementClicked("feedback-outside")) {
+            this.close()
+        }
     }
 }

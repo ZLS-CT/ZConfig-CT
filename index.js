@@ -1,5 +1,5 @@
 import * as ZRenderLib from "../ZRenderLib/index"
-import { modulesFolderPath, isNullOrUndefined } from "ZCore"
+import { modulesFolderPath, isNullOrUndefined, ReadJSONFile, WriteFileAtomic, RegisterReloadSave } from "ZCore"
 
 import * as Variables from "./variables"
 import * as Utils from "./utils"
@@ -18,29 +18,15 @@ const doubleInsetSpacing = insetSpacing * 2
 
 let currentOpenedGUI = null
 let tooltipFade
-let scroll = [
-    {
+const createScrollSection = () => {
+    return {
         scroll: 0,
         buffer: 0,
         x: 0,
         max: 0,
         time: 0,
-    },
-    {
-        scroll: 0,
-        buffer: 0,
-        x: 0,
-        max: 0,
-        time: 0,
-    },
-    {
-        scroll: 0,
-        buffer: 0,
-        x: 0,
-        max: 0,
-        time: 0,
-    },
-]
+    }
+}
 
 const GetElementName = (element) => {
     if (typeof element.name == "function") {
@@ -59,6 +45,7 @@ export class ZConfigSettings {
     autosave(saveIntervalMinutes) {
         register("step", () => this.data.save()).setDelay(60 * saveIntervalMinutes)
         register("gameUnload", () => this.data.save())
+        RegisterReloadSave(() => this.data.save())
     }
 
     isOpen() {
@@ -113,29 +100,43 @@ export class ZConfigSettings {
             }
         } else {
             option.value = JSON.parse(JSON.stringify(option.placeholder))
-            if (option.type == "color") {
-                Utils.ResetColorPickerFromRGB(option, option.placeholder)
-            } else if (option.type == "slider") {
-                Utils.UpdateInputFieldText(option, option.value)
-            } else if (option.type == "text") {
-                Utils.UpdateInputFieldText(option, option.value)
-            } else if (option.type == "keybind") {
-                Variables.inputs[option.varname].reset(option.placeholder)
+            if (option.type == "keybind") {
+                Utils.getInput(option).reset(option.placeholder)
                 option.extraPersistent = JSON.parse(JSON.stringify(option.extra.persistentPlaceholder))
+                Utils.getInput(option).activateInMenus = Elements.isKeybindActiveInMenus(option)
+            } else {
+                this.RefreshOptionInput(option)
             }
         }
         option.changed = true
     }
 
+    RefreshOptionInput(option) {
+        if (isNullOrUndefined(option.value)) return
+        if (option.type == "color") {
+            Utils.ResetColorPickerFromRGB(option, option.value)
+        } else if (option.type == "slider") {
+            Utils.UpdateInputFieldText(option, `${option.value}${option.extra.isPercent ? "%" : ""}`)
+        } else if (option.type == "text") {
+            Utils.UpdateInputFieldText(option, option.value)
+        } else if (option.type == "keybind") {
+            const input = Utils.getInput(option)
+            if (!input) return
+            input.reset(option.value)
+            option.extraPersistent.isMouseKey = input.isMouseKey
+            option.extraPersistent.modifiers = input.modifiers
+        }
+    }
+
     callOnChanged(option, oldValue = null) {
         if (this.listeners[option.varname || GetElementName(option)]) {
-            const newOldValue = option.old || oldValue
+            const newOldValue = option.old ?? oldValue
             const isSame = typeof newOldValue == "object" && newOldValue != null
                 ? JSON.stringify(newOldValue) == JSON.stringify(option.value)
                 : newOldValue == option.value
             if (isSame) return
             this.listeners[option.varname || GetElementName(option)].forEach(callback => {
-                callback(option, option.old || oldValue, option.value)
+                callback(option, newOldValue, option.value)
             })
         }
     }
@@ -247,10 +248,10 @@ export class ZConfigSettings {
         return this
     }
 
-    _buildSortedSubcategories(subcategoriesObj) {
+    _buildSortedSubcategories(subcategoriesObj, isSearch = false) {
         if (!subcategoriesObj) return []
         const subEntries = Object.entries(subcategoriesObj)
-        if (this.data.subcategorySorter) {
+        if (this.data.subcategorySorter && !isSearch) {
             subEntries.sort((a, b) => this.data.subcategorySorter(a, b))
         }
         const settingSorter = this.data.settingSorter
@@ -347,17 +348,12 @@ export class ZConfigSettings {
                     Object.entries(subCategory["elements"]).forEach(([elementVarName, element]) => {
                         const elementName = GetElementName(element)
                         const elementDescription = GetElementDescription(element)
-                        let rowNames = ""
-                        if (element.type == "selectionGrid") {
-                            element.options.forEach(row => {
-                                rowNames += ` ${row.name}`
-                            })
-                        }
                         index.push({
                             moduleName: this.moduleName,
                             key: elementVarName,
                             item: element,
-                            searchText: (elementName + ' ' + elementDescription + rowNames).toLowerCase(),
+                            nameText: `${elementName}`.toLowerCase(),
+                            searchText: (elementName + ' ' + elementDescription).toLowerCase(),
                         })
                     })
                 })
@@ -386,6 +382,7 @@ export class ZConfigSettings {
         option.value = value
         option.time = Date.now()
         option.progress = 0
+        this.RefreshOptionInput(option)
         this.callOnChanged(option, oldValue)
         option.old = null
         this.data.save()
@@ -394,13 +391,8 @@ export class ZConfigSettings {
     OpenHudEditor(selected = null) {
         HudEditor.openEditor({
             selected,
-            returnTo: () => this.reopen(),
+            returnTo: () => this.gui.open(),
         })
-    }
-
-    reopen() {
-        this.restoreStateOnOpen = true
-        this.gui.open()
     }
 
     HasVisibleElements(categoryData) {
@@ -436,13 +428,14 @@ export class ZConfigSettings {
         if (!settingsFilePath) {
             settingsFilePath = `${localModuleName}.json`
         }
+        const settingsPath = `${modulesFolderPath}/${moduleFolder}/${settingsFilePath}`
         this.gui = new Gui()
         this.lastOpenedGUI = null
         this.orderCounter = 0
         this.data = {
             groups: {},
             allOptions: {},
-            persistent: FileLib.read(moduleFolder, settingsFilePath) ? JSON.parse(FileLib.read(moduleFolder, settingsFilePath)) : {},
+            persistent: ReadJSONFile(settingsPath) || {},
             save: () => {
                 let persistentDataCopy = JSON.parse(JSON.stringify(this.data.persistent))
                 const validOptions = ["type", "value", "extraPersistent"]
@@ -454,7 +447,7 @@ export class ZConfigSettings {
                         }
                     })
                 })
-                FileLib.write(moduleFolder, settingsFilePath, JSON.stringify(persistentDataCopy, null, 4))
+                WriteFileAtomic(settingsPath, JSON.stringify(persistentDataCopy, null, 4))
             },
         }
         this.moduleName = localModuleName
@@ -464,33 +457,32 @@ export class ZConfigSettings {
         this.feedbackBox = null
         this.autosave(autosaveIntervalMinutes)
 
+        const scroll = [
+            createScrollSection(),
+            createScrollSection(),
+            createScrollSection(),
+        ]
+        const minimumPreviewWidth = 200
+        let expandedOption = null
+
         this.gui.registerOpened(() => {
+            expandedOption = null
             Utils.clearPressedElement()
             currentOpenedGUI = this.gui
-            if (this.restoreStateOnOpen) {
-                this.restoreStateOnOpen = false
-                return
+            scroll.forEach(section => {
+                section.scroll = section.buffer
+                section.time = Date.now()
+                section.clicked = false
+            })
+            if (lastSearchQuery == "") {
+                searchBar.setText("")
             }
-            let selectedCategory = null
-            const groupList = Object.values(this.data.groups)
-            for (let i = 0; i < groupList.length; i++) {
-                let groupData = groupList[i]
-                let groupHasVisibleElements = false
-                Object.values(groupData).forEach(categoryData => {
-                    if (this.HasVisibleElements(categoryData)) {
-                        groupHasVisibleElements = true
-                    }
-                })
-                if (groupHasVisibleElements) {
-                    selectedCategory = Object.entries(groupData)[0]
-                    break
-                }
-            }
-            if (!selectedCategory) {
-                selectedCategory = this.GetFirstVisibleCategory()
-            }
-            this.selectedCategory = selectedCategory
-            this.selectedSettings = null
+            if (this.selectedCategory && (this.selectedCategory[1].hasNoResults || this.HasVisibleElements(this.selectedCategory[1]))) return
+            this.selectedCategory = this.GetFirstVisibleCategory()
+            searchBar.setText("")
+            lastSearchQuery = ""
+            scroll[0].scroll = 0
+            scroll[0].buffer = 0
         })
         this.gui.registerClosed(() => {
             if (this.feedbackBox) {
@@ -506,7 +498,6 @@ export class ZConfigSettings {
             for (let i = 0; i < scroll.length; i++) {
                 let section = scroll[i]
                 if (mx > section.x) {
-                    section.time = Date.now()
                     section.buffer += dir * 48
                     break
                 }
@@ -515,20 +506,15 @@ export class ZConfigSettings {
 
         const searchBar = new Utils.TextInput("Search...", true)
         let lastSearchQuery = ""
-        const cachedSearchResults = {}
         let searchIndex = 0
 
         searchBar.onGuiKey((query) => {
             if (query == lastSearchQuery) return
             lastSearchQuery = query
+            scroll[0].buffer = 0
 
             if (!query || query.trim() == '') {
                 this.selectedCategory = this.GetFirstVisibleCategory()
-                return
-            }
-
-            if (cachedSearchResults[query]) {
-                this.selectedCategory = cachedSearchResults[query]
                 return
             }
 
@@ -537,41 +523,45 @@ export class ZConfigSettings {
             }
 
             const lowerQuery = query.toLowerCase()
-            const results = {}
+            const settingResults = {}
+            const optionResults = {}
+            const searchMatchMap = new Map()
 
-            for (let i = 0; i < searchIndex.length; i++) {
-                let entry = searchIndex[i]
-                if (entry.searchText.includes(lowerQuery)) {
-                    if (!results[entry.moduleName]) {
-                        results[entry.moduleName] = {}
-                    }
-                    results[entry.moduleName][entry.key] = entry.item
+            searchIndex.forEach(entry => {
+                const searchMatch = Elements.getSearchMatch(entry.item, lowerQuery, this)
+                if (searchMatch) {
+                    searchMatch.isFiltered = !entry.nameText.includes(lowerQuery)
+                    searchMatchMap.set(entry.key, searchMatch)
                 }
-            }
+                if (entry.searchText.includes(lowerQuery)) {
+                    settingResults[entry.key] = entry.item
+                } else if (searchMatch) {
+                    optionResults[entry.key] = entry.item
+                }
+            })
 
             const allResults = {
                 description: "",
+                searchMatchMap: searchMatchMap,
                 subcategories: {
                     default: {
                         description: "",
-                        elements: {},
+                        elements: settingResults,
+                    },
+                    "Matching Options": {
+                        description: "",
+                        elements: optionResults,
                     },
                 },
             }
-            for (let moduleName in results) {
-                for (let key in results[moduleName]) {
-                    allResults.subcategories.default.elements[moduleName + ":" + key] = results[moduleName][key]
-                }
+            allResults.hasNoResults = !this.HasVisibleElements(allResults)
+            if (allResults.hasNoResults) {
+                allResults.description = "No settings match your search."
             }
-
-            const moduleNames = Object.keys(results).join("§f, §7")
-            const categoryData = [
-                "§7Results for §f" + query + (Object.keys(results).length > 0 ? " §7from §f" + moduleNames : ""),
+            this.selectedCategory = [
+                "§7Results for §f" + query + (allResults.hasNoResults ? "" : " §7from §f" + this.moduleName),
                 allResults,
             ]
-
-            cachedSearchResults[query] = categoryData
-            this.selectedCategory = categoryData
         })
 
         this.gui.registerDraw((drawContext, mx, my, ticks) => {
@@ -580,8 +570,9 @@ export class ZConfigSettings {
             Utils.clearHoverArea()
             Utils.setMouseBlocked(isFeedbackBoxOpen)
             Utils.updatePressedElement()
+            const isClickActive = Utils.isClickActive()
             scroll.forEach(section => {
-                section.scroll += (section.buffer - section.scroll) * ((Date.now() - section.time) / 48)
+                section.scroll += (section.buffer - section.scroll) * Math.min(1, (Date.now() - section.time) / 48)
                 section.buffer = Math.max(section.max * -1, Math.min(0, section.buffer))
                 section.scroll = Math.max(section.max * -1, Math.min(0, section.scroll))
                 section.time = Date.now()
@@ -591,19 +582,7 @@ export class ZConfigSettings {
                 }
             })
 
-            let colors = {
-                primary: Variables.globalConfig.primaryColor ?? [90, 102, 255, 255],
-                secondary: Variables.globalConfig.secondaryColor ?? [13, 13, 13, 255],
-                tertiary: Variables.globalConfig.tertiaryColor ?? [30, 30, 30, 255],
-                darker: Variables.globalConfig.darkerColor ?? [20, 20, 20, 255],
-                dark: Variables.globalConfig.darkColor ?? [51, 51, 51, 255],
-                light: Variables.globalConfig.lightColor ?? [102, 102, 102, 255],
-                bright: Variables.globalConfig.brightColor ?? [127, 127, 127, 255],
-                transparent: Variables.globalConfig.transparentColor ?? [102, 102, 102, 100],
-                text: Variables.globalConfig.textColor ?? [255, 255, 255, 255],
-                secondaryText: Variables.globalConfig.secondaryTextColor ?? [170, 170, 170, 255],
-            }
-            Variables.globalColors = colors
+            const colors = Utils.UpdateGlobalColors()
 
             const screenSize = ZRenderLib.getScreenSize()
             let width = Variables.globalConfig.globalFullscreen ? screenSize.width : Math.round(screenSize.width / 1.5)
@@ -834,7 +813,7 @@ export class ZConfigSettings {
             }
             Utils.setHoverArea(sidebarScissorX, sidebarScissorY, sidebarScissorWidth, sidebarScissorHeight)
 
-            i = 0
+            let i = 0
             // Draw sidebar groups
             const sidebarScroll = scroll[1].scroll
             const sidebarBottomY = sidebarScissorY + sidebarScissorHeight
@@ -895,7 +874,7 @@ export class ZConfigSettings {
                             if (Utils.isElementClicked(`category-${groupEntry.label}-${catEntry.name}`)) {
                                 this.selectedCategory = [catEntry.name, catEntry.data]
                                 this.selectedOption = null
-                                this.selectedSettings = null
+                                lastSearchQuery = ""
                                 scroll[0].buffer = 0
                             }
                             hoverColor = cTertiary
@@ -932,9 +911,6 @@ export class ZConfigSettings {
 
             let rX = iconWidth + categoryWidth + paddingX
             let rY = titleHeight + paddingY
-            if (this.selectedSettings) {
-                rX = width / 2 - settingsWidth / 2 + paddingX
-            }
 
             const guiX = iconWidth + categoryWidth
             const guiY = titleHeight
@@ -969,7 +945,7 @@ export class ZConfigSettings {
             if (this.selectedCategory) {
                 selectedSubcategories = layout.categorySubMap.get(this.selectedCategory[1])
                 if (!selectedSubcategories && this.selectedCategory[1]["subcategories"]) {
-                    selectedSubcategories = this.selectedCategory[1]._cachedSubcategories || (this.selectedCategory[1]._cachedSubcategories = this._buildSortedSubcategories(this.selectedCategory[1]["subcategories"]))
+                    selectedSubcategories = this.selectedCategory[1]._cachedSubcategories || (this.selectedCategory[1]._cachedSubcategories = this._buildSortedSubcategories(this.selectedCategory[1]["subcategories"], this.selectedCategory[1].searchMatchMap != null))
                 }
                 let stillVisible = false
                 if (selectedSubcategories) {
@@ -983,7 +959,7 @@ export class ZConfigSettings {
                         }
                     }
                 }
-                if (!stillVisible) {
+                if (!stillVisible && !this.selectedCategory[1].hasNoResults) {
                     this.selectedCategory = this.GetFirstVisibleCategory()
                     if (!this.selectedCategory) return
                     selectedSubcategories = layout.categorySubMap.get(this.selectedCategory[1]) || this._buildSortedSubcategories(this.selectedCategory[1]["subcategories"])
@@ -1020,16 +996,9 @@ export class ZConfigSettings {
             }
             i += 1.6
 
-            const settingsWidth = Math.min(width / 5 * 4, 600)
-            if (this.selectedSettings) {
-                boxWidth = settingsWidth - paddingX * 2
-                const progress = Utils.lerp(0, 1, this.optionSettingsOpenTime, 300)
-                ZRenderLib.drawRectRGBA(drawContext, 0, 0, width, height, 0, 0, 0, 200 * progress)
-                ZRenderLib.drawRoundedRect(drawContext, width / 2 - settingsWidth / 2 + settingsWidth * (1 - progress) / 2, titleHeight * 2, settingsWidth * progress, (height - titleHeight * 4) * progress, 6, Utils.setAlpha(cDarker, Math.min(1, progress * 2)))
-            }
-
             // Draw main content subcategories
             const subList = selectedSubcategories || []
+            const searchMatchMap = this.selectedCategory[1].searchMatchMap
             const descMaxWidth = boxWidth - 4 - 16
             const outlineOptions = Variables.globalConfig.outlineOptions
             const scissorBottom = scissorY + scissorHeight
@@ -1051,7 +1020,7 @@ export class ZConfigSettings {
                 if (allHidden) continue
 
                 // Draw subcategory title
-                if (subcategoryName != "default" && !this.selectedSettings) {
+                if (subcategoryName != "default") {
                     if (rY + 12 > scissorY && rY - 2 < scissorBottom) {
                         let stringWidth = subEntry.trimmedNameWidth
                         let rrX = rX + boxWidth / 2 - stringWidth / 2
@@ -1063,7 +1032,7 @@ export class ZConfigSettings {
                 }
 
                 // Draw subcategory description
-                if (subcategoryName != "default" && subCategoryData.description && !this.selectedSettings) {
+                if (subcategoryName != "default" && subCategoryData.description) {
                     let descriptionLines = Utils.splitIntoLines(subCategoryData.description, boxWidth - 4)
                     for (let dl = 0; dl < descriptionLines.length; dl++) {
                         let y = titleHeight + paddingY + i * 12 + contentScroll
@@ -1080,10 +1049,10 @@ export class ZConfigSettings {
                 i += 0.5
 
                 // Draw settings
-                if (this.selectedSettings) continue
                 for (let e = 0; e < subElements.length; e++) {
                     let option = subElements[e]
                     if (this.IsElementHidden(option)) continue
+                    option.searchMatch = searchMatchMap ? searchMatchMap.get(option.varname) : null
 
                     // Update setting height
                     let y = titleHeight + paddingY + i * 12 + contentScroll
@@ -1119,19 +1088,9 @@ export class ZConfigSettings {
                         }
                         extraLines = Math.max(0, Math.max(option.extra.minimumHeight, unorderedCombinedSize) + listSize)
                     } else if (option.type == "dropdown" || option.type == "checkbox") {
-                        if (option.down) {
-                            let visibleCount = option.options.length
-                            if (option.type == "checkbox") {
-                                visibleCount = 0
-                                for (let oi = 0; oi < option.options.length; oi++) {
-                                    if (this.checkDependencies(option.options[oi][3]?.requires)) {
-                                        visibleCount++
-                                    }
-                                }
-                            }
-                            lineOffset += 16 * visibleCount
-                            k += (1.325 * visibleCount)
-                        }
+                        let menuHeight = Elements.getMenuHeight(option, this)
+                        lineOffset += menuHeight
+                        k += menuHeight / 12
                     } else if (option.type == "button" || option.type == "hud") {
                         lineOffset += 4
                         k += 0.35
@@ -1147,8 +1106,48 @@ export class ZConfigSettings {
                     }
 
                     let totalLines = lines.length + extraLines
-                    let boxHeight = 35 + 12 * totalLines + lineOffset
+                    let optionHeight = 35 + 12 * totalLines + lineOffset
+                    let boxHeight = optionHeight
+                    let resetBottom = optionHeight
+                    let previewLayout = null
+                    let previewX = rX + 8
+                    let previewY = y + optionHeight
+                    if (option.getTooltipPreviews) {
+                        let previewWidth = boxWidth - 16
+                        let isBesideOption = false
+                        if (option.type == "dropdown" || option.type == "checkbox") {
+                            let optionWidth = option.type == "dropdown" ? Elements.getDropdownWidth(option) : Elements.getCheckboxWidth(option, this)
+                            isBesideOption = previewWidth - optionWidth - 10 >= minimumPreviewWidth
+                            if (isBesideOption) {
+                                previewWidth -= optionWidth + 10
+                                previewX += optionWidth + 10
+                                previewY = y + 12 + lines.length * 12
+                            }
+                        }
+                        previewLayout = Elements.getTooltipPreviewLayout(option, Math.floor(previewWidth))
+                        if (previewLayout.entries.length > 0) {
+                            let previewBottom = previewY - y + previewLayout.height + 6
+                            if (isBesideOption) {
+                                boxHeight = Math.max(optionHeight, previewBottom + 26)
+                                resetBottom = boxHeight
+                            } else {
+                                boxHeight = previewBottom
+                            }
+                        }
+                    }
                     let inViewport = isRectInViewport(rX, y, boxWidth, boxHeight)
+                    if (previewLayout) {
+                        previewLayout.isVisible = inViewport
+                    }
+                    // Scroll expanded dropdown into view
+                    if (option == expandedOption) {
+                        expandedOption = null
+                        let targetY = y - contentScroll + scroll[0].buffer
+                        let topOffset = targetY - 3 - categoryPadding - scissorY
+                        let bottomOffset = targetY + boxHeight + categoryPadding - scissorBottom
+                        scroll[0].buffer -= Math.min(topOffset, Math.max(0, bottomOffset))
+                    }
+
                     // Draw setting outline
                     if (outlineOptions && option.type != "markdown" && inViewport) {
                         Utils.drawRoundOutline(drawContext, rX, y, boxWidth, boxHeight, cPrimary, cDarker, 3)
@@ -1197,7 +1196,7 @@ export class ZConfigSettings {
                         let resetBoxWidth = 48
                         let resetBoxHeight = 20
                         let resetBoxX = rX + boxWidth - resetBoxWidth - 1 - 4
-                        let resetBoxY = y + boxHeight - resetBoxHeight - 0.5 - 4
+                        let resetBoxY = y + resetBottom - resetBoxHeight - 0.5 - 4
 
                         if (!option.hovered && Utils.isMouseover(mx, my, resetBoxX, resetBoxY, resetBoxWidth, resetBoxHeight)) {
                             mouseOver = false
@@ -1225,7 +1224,7 @@ export class ZConfigSettings {
                     }
 
                     let rrY = titleHeight + paddingY + i * 12 + contentScroll
-                    if (option.canReset && !option.changed && inViewport) {
+                    if (option.canReset && !option.changed && inViewport && isClickActive) {
                         if (option.type != "slider" && option.type != "color" && option.type != "list") {
                             let val = option.value
                             option.old = (val != null && typeof val == "object") ? JSON.parse(JSON.stringify(val)) : val
@@ -1233,6 +1232,7 @@ export class ZConfigSettings {
                     }
 
                     // Draw option element
+                    let wasDown = option.down && !Elements.isSearchFiltered(option)
                     switch (option.type) {
                         case "button":
                             if (inViewport) {
@@ -1283,13 +1283,6 @@ export class ZConfigSettings {
                                 Elements.drawText(drawContext, mx, my, rX + 6, rrY - 15, boxWidth - 8, option, this, mouseOver)
                             }
                             break
-                        case "percentSlider":
-                            if (inViewport) {
-                                Elements.drawPercentSlider(drawContext, mx, my, rX + 11, rrY - 14, option, this, mouseOver, 100, (tt) => {
-                                    tooltip = tt
-                                })
-                            }
-                            break
                         case "slider":
                             if (inViewport) {
                                 Elements.drawSlider(drawContext, mx, my, rX + 11, rrY - 14, option, this, mouseOver, 100, (tt) => {
@@ -1299,10 +1292,7 @@ export class ZConfigSettings {
                             break
                         case "switch":
                             if (inViewport) {
-                                Elements.drawSwitch(drawContext, mx, my, rX + 8, rrY - 13, option, mouseOver, () => {
-                                    this.selectedSettings = option
-                                    this.optionSettingsOpenTime = Date.now()
-                                })
+                                Elements.drawSwitch(drawContext, mx, my, rX + 8, rrY - 13, option, mouseOver)
                             }
                             break
                         case "checkbox":
@@ -1349,11 +1339,21 @@ export class ZConfigSettings {
                             break
                     }
 
+                    // Draw tooltip previews
+                    if (previewLayout && inViewport) {
+                        Elements.drawTooltipPreviews(drawContext, previewX, previewY, previewLayout)
+                    }
+
+                    if (option.down && !wasDown) {
+                        expandedOption = option
+                    }
+
                     if (option.changed) {
                         this.callOnChanged(option)
+                        option.old = null
                     }
                     option.changed = false
-                    i += 1.5
+                    i += 1.5 + (boxHeight - optionHeight) / 12
                 }
             }
 
@@ -1368,10 +1368,6 @@ export class ZConfigSettings {
             i++
             scroll[0].max = Math.max(0, (i * 12) - (height + doubleInsetSpacing))
             scroll[0].width = boxWidth + paddingX * 2
-
-            if (this.selectedSettings && ZKeys.isLeftMouseButtonDown() && ZKeys.getShouldClickLeft()) {
-                this.selectedSettings = null
-            }
 
             // Draw scrollbar
             scroll.forEach((section, index) => {
@@ -1431,7 +1427,7 @@ export class ZConfigSettings {
                 tooltipFade = tooltip
                 tooltipFade.time = Date.now()
             } else if (tooltipFade && Date.now() - tooltipFade.time < 150) {
-                Utils.drawTooltip(drawContext, tooltipFade.line, tooltipFade.x, tooltipFade.y, colors.tertiary, 255 - (Date.now() - tooltipFade.time) / 150)
+                Utils.drawTooltip(drawContext, tooltipFade.line, tooltipFade.x, tooltipFade.y, colors.tertiary, 255 * (1 - (Date.now() - tooltipFade.time) / 150))
             }
         })
     }
@@ -1478,10 +1474,10 @@ export class ZConfigSettings {
         if (!data.options) {
             data.options = [0, 100]
         }
-        if (!data.placeholder) {
+        if (isNullOrUndefined(data.placeholder)) {
             data.placeholder = isNullOrUndefined(data.value) ? data.options[0] : data.value
         }
-        if (!data.value) {
+        if (isNullOrUndefined(data.value)) {
             data.value = data.placeholder
         }
         if (!data.extra) {
@@ -1524,6 +1520,8 @@ export class ZConfigSettings {
             data.value = data.placeholder
         }
         this._addOption(data)
+        const option = this.data.persistent[data.varname || data.name]
+        option.value = parseFloat(option.value) || 0
         return this
     }
     addNumberInput(data) {
@@ -1685,10 +1683,10 @@ export class ZConfigSettings {
             }
         }
         if (isNullOrUndefined(data.extraPersistent.activateInMenus)) {
-            data.extraPersistent.activateInMenus = false
+            data.extraPersistent.activateInMenus = data.extra.activateInMenus ?? false
         }
         if (!data.extra.persistentPlaceholder) {
-            data.extra.persistentPlaceholder = data.extraPersistent
+            data.extra.persistentPlaceholder = JSON.parse(JSON.stringify(data.extraPersistent))
         }
 
         data.setupCallback = (option) => {
@@ -1899,11 +1897,14 @@ export class ZConfigSettings {
         requires = [],
         canReset = true,
         hidden = false,
+        expanded = false,
         onPress = null,
         onValueChanged = null,
         hideIf = null,
         setupCallback = null,
         hud = null,
+        getPreview = null,
+        getTooltipPreviews = null,
     }) {
         if (type == "colour") type = "color"
         if (!category) category = "default"
@@ -1948,6 +1949,14 @@ export class ZConfigSettings {
             onPress,
             onValueChanged,
             hideIf,
+            getPreview,
+            getTooltipPreviews,
+        }
+        if (expanded) {
+            const option = this.data.groups[group][category]["subcategories"][subcategory]["elements"][varname]
+            option.down = true
+            option.time = 0
+            option.progress = 1
         }
 
         if (!this.data.persistent[varname]) {
@@ -1988,6 +1997,7 @@ export class ZConfigSettings {
             },
             set: function(newValue) {
                 this.data.persistent[varname].value = newValue
+                this.RefreshOptionInput(this.data.persistent[varname])
             },
             enumerable: true,
             configurable: true,
