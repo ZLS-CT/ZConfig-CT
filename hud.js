@@ -517,6 +517,15 @@ const getChatTarget = (mouseX, mouseY) => {
     return null
 }
 
+const getClickableHud = (mouseX, mouseY) => {
+    for (let i = chatTargets.length - 1; i >= 0; i--) {
+        let hud = chatTargets[i]
+        if (!contains(hud.rect, mouseX, mouseY)) continue
+        return hud.def.onClick && !hud.rect.minimized ? hud : null
+    }
+    return null
+}
+
 let pressedChatHud = null
 register("guiMouseClick", (mouseX, mouseY, button, pressed, screen, event) => {
     if (!isLeftMouseButton(button) || !Client.isInChat()) return
@@ -525,6 +534,14 @@ register("guiMouseClick", (mouseX, mouseY, button, pressed, screen, event) => {
         pressedChatHud = hud
         if (hud) {
             cancel(event)
+            return
+        }
+        const clickableHud = getClickableHud(mouseX, mouseY)
+        if (!clickableHud) return
+        const rect = clickableHud.rect
+        if (clickableHud.def.onClick((mouseX - rect.x) / rect.scale, (mouseY - rect.y) / rect.scale)) {
+            cancel(event)
+            PlaySound("minecraft:ui.button.click", 1, 1)
         }
         return
     }
