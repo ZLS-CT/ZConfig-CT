@@ -1,6 +1,7 @@
 import "../ZConfig/globalConfig"
 import { ZConfigSettings } from "../ZConfig/index.js"
 import * as ZRenderLib from "../ZRenderLib/index"
+import { modulesFolderPath } from "../ZCore"
 
 const simpleHudContent = {
     width: 100,
@@ -21,6 +22,24 @@ const sneakingHudContent = {
 
 const exampleConfig = new ZConfigSettings("ZConfig Example Settings", "ZConfigExample", "ZConfigExampleSettings.json")
     .command("zconfigexample")
+    .addHeaderButton({
+        name: "Hello",
+        hoverText: "Header button without an icon",
+        onPress: () => {
+            ChatLib.chat("Hello!")
+        },
+    })
+    .addHeaderButton({
+        name: "Search",
+        hoverText: "Header button with an icon and its own colors",
+        icon: ZRenderLib.loadImageFromFile(`${modulesFolderPath}/ZConfig/assets/UISearchIcon.png`),
+        iconColor: ZRenderLib.WHITE,
+        color: [88, 101, 242, 255],
+        hoverColor: [120, 131, 255, 255],
+        onPress: () => {
+            ChatLib.chat("Search!")
+        },
+    })
     .addParagraph({
         varname: "simpleNormalParagraph",
         group: "Debug",

@@ -6,13 +6,8 @@ import * as Utils from "./utils"
 import * as Elements from "./elements"
 import * as Hud from "./hud"
 import * as HudEditor from "./hudEditor"
-import { FeedbackBox, feedbackTitle } from "./feedback"
 
 const searchIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UISearchIcon.png`)
-const discordIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UIDiscordIcon.png`)
-const feedbackIcon = ZRenderLib.loadImageFromFile(`${modulesFolderPath}/${Variables.moduleName}/assets/UIFeedbackIcon.png`)
-const discordColor = [88, 101, 242, 255]
-const discordHoverColor = [120, 131, 255, 255]
 const insetSpacing = 1
 const doubleInsetSpacing = insetSpacing * 2
 
@@ -206,14 +201,30 @@ export class ZConfigSettings {
         }
         return this
     }
-    setDiscordLink(discordLink, tooltipText = "Join Discord") {
-        this.discordLink = discordLink
-        this.discordTooltipText = tooltipText
+    addHeaderButton(button) {
+        if (!button.name) {
+            throw new Error("No name provided to addHeaderButton")
+        }
+        if (!button.onPress) {
+            throw new Error("No onPress function provided to addHeaderButton")
+        }
+        this.headerButtons.push(button)
+        register("gameUnload", () => {
+            const index = this.headerButtons.indexOf(button)
+            if (index != -1) this.headerButtons.splice(index, 1)
+        })
         return this
     }
-    setFeedbackHandler(onSubmit) {
-        this.feedbackBox = new FeedbackBox(onSubmit)
-        return this
+    openPopup(popup) {
+        this.closePopup()
+        this.popup = popup
+    }
+    closePopup() {
+        const popup = this.popup
+        this.popup = null
+        if (popup && popup.onClosed) {
+            popup.onClosed()
+        }
     }
     addGroupSorter(sortingFunction) {
         if (typeof sortingFunction != "function") {
@@ -452,9 +463,8 @@ export class ZConfigSettings {
         }
         this.moduleName = localModuleName
         this.listeners = {}
-        this.discordLink = null
-        this.discordTooltipText = null
-        this.feedbackBox = null
+        this.headerButtons = []
+        this.popup = null
         this.autosave(autosaveIntervalMinutes)
 
         const scroll = [
@@ -485,14 +495,14 @@ export class ZConfigSettings {
             scroll[0].buffer = 0
         })
         this.gui.registerClosed(() => {
-            if (this.feedbackBox) {
-                this.feedbackBox.close()
-            }
+            this.closePopup()
             this.data.save()
         })
         this.gui.registerScrolled((mx, my, dir) => {
-            if (this.feedbackBox && this.feedbackBox.isOpen) {
-                this.feedbackBox.scroll(dir)
+            if (this.popup) {
+                if (this.popup.scroll) {
+                    this.popup.scroll(dir)
+                }
                 return
             }
             for (let i = 0; i < scroll.length; i++) {
@@ -564,11 +574,17 @@ export class ZConfigSettings {
             ]
         })
 
+        register("guiKey", (char, keyCode, gui, event) => {
+            if (!this.popup || keyCode != ZKeys.getKeyCode("KEY_ESCAPE")) return
+            cancel(event)
+            this.closePopup()
+        })
+
         this.gui.registerDraw((drawContext, mx, my, ticks) => {
             let tooltip
-            const isFeedbackBoxOpen = this.feedbackBox != null && this.feedbackBox.isOpen
+            const popup = this.popup
             Utils.clearHoverArea()
-            Utils.setMouseBlocked(isFeedbackBoxOpen)
+            Utils.setMouseBlocked(popup != null)
             Utils.updatePressedElement()
             const isClickActive = Utils.isClickActive()
             scroll.forEach(section => {
@@ -691,36 +707,39 @@ export class ZConfigSettings {
                 ZRenderLib.drawImage(drawContext, Variables.backIcon, backButtonX + 2, backButtonY + 2, 8, 8, colors.text)
             }
 
-            const titleButtonSize = 16
-            let titleButtonDisplacement = backButtonDisplacement
-            const drawTitleButton = (buttonID, icon, iconColor, buttonColor, hoverColor, tooltipText) => {
-                const buttonX = titleBarX + searchBarPaddingX + insetSpacing + titleButtonDisplacement
+            // Draw header buttons
+            const headerButtonSize = 16
+            let headerButtonDisplacement = backButtonDisplacement
+            this.headerButtons.forEach(button => {
+                const buttonX = titleBarX + searchBarPaddingX + insetSpacing + headerButtonDisplacement
                 const buttonY = searchBarY
-                const isHovered = Utils.isMouseover(mx, my, buttonX, buttonY, titleButtonSize, titleButtonSize)
-                titleButtonDisplacement += searchBarPaddingX + titleButtonSize
+                const buttonWidth = button.icon ? headerButtonSize : ZRenderLib.getStringWidth(button.name) + 8
+                const isHovered = Utils.isMouseover(mx, my, buttonX, buttonY, buttonWidth, headerButtonSize)
+                const buttonColor = isHovered ? button.hoverColor || colors.light : button.color || colors.primary
+                const iconColor = button.iconColor || colors.text
+                headerButtonDisplacement += searchBarPaddingX + buttonWidth
                 if (isHovered) {
                     tooltip = {
-                        line: tooltipText,
+                        line: button.hoverText || button.name,
                         x: buttonX - doubleInsetSpacing,
                         y: titleBarY + moduleTitleHeight + 8,
                     }
                 }
 
-                ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, titleButtonSize + doubleInsetSpacing, titleButtonSize + doubleInsetSpacing, 4, colors.tertiary)
-                ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, titleButtonSize, titleButtonSize, 3, isHovered ? hoverColor : buttonColor)
-                ZRenderLib.drawImage(drawContext, icon, buttonX + 2, buttonY + 2, 12, 12, iconColor)
-                return isHovered && Utils.isElementClicked(buttonID)
-            }
-
-            if (this.discordLink && drawTitleButton("discordButton", discordIcon, ZRenderLib.WHITE, discordColor, discordHoverColor, this.discordTooltipText)) {
-                Utils.openUrl(this.discordLink)
-            }
-            if (this.feedbackBox && drawTitleButton("feedbackButton", feedbackIcon, colors.text, colors.primary, colors.light, feedbackTitle)) {
-                this.feedbackBox.open()
-            }
+                ZRenderLib.drawRoundedRect(drawContext, buttonX - insetSpacing, buttonY - insetSpacing, buttonWidth + doubleInsetSpacing, headerButtonSize + doubleInsetSpacing, 4, colors.tertiary)
+                ZRenderLib.drawRoundedRect(drawContext, buttonX, buttonY, buttonWidth, headerButtonSize, 3, buttonColor)
+                if (button.icon) {
+                    ZRenderLib.drawImage(drawContext, button.icon, buttonX + 2, buttonY + 2, 12, 12, iconColor)
+                } else {
+                    ZRenderLib.drawGUIString(drawContext, button.name, buttonX + 4, buttonY + 4, iconColor, 1, false, textShadow, 512)
+                }
+                if (isHovered && Utils.isElementClicked(`headerButton-${button.name}`)) {
+                    button.onPress()
+                }
+            })
 
             // Draw menu title
-            ZRenderLib.drawGUIString(drawContext, titleText, ((titleBarX + insetSpacing + searchBarX + titleButtonDisplacement) / 2) - moduleTitleWidth / 2, titleBarY + (moduleTitleHeight - 8) / 2, colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
+            ZRenderLib.drawGUIString(drawContext, titleText, ((titleBarX + insetSpacing + searchBarX + headerButtonDisplacement) / 2) - moduleTitleWidth / 2, titleBarY + (moduleTitleHeight - 8) / 2, colors.text, 1, false, Variables.globalConfig.globalTextShadow, 512)
 
             let searchbarColor = colors.darker
             let searchbarMouseOver = Utils.isMouseover(mx, my, searchBarX, searchBarY, searchBarWidth, searchBarHeight)
@@ -1412,9 +1431,9 @@ export class ZConfigSettings {
                 }
             })
 
-            if (isFeedbackBoxOpen) {
+            if (popup) {
                 Utils.setMouseBlocked(false)
-                this.feedbackBox.draw(drawContext, mx, my)
+                popup.draw(drawContext, mx, my)
             }
 
             if (ZKeys.isLeftMouseButtonDown()) {
