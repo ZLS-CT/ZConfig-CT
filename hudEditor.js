@@ -422,7 +422,9 @@ const updateDrag = (mouseX, mouseY) => {
             }
         }
         hud.state.scale = Hud.clampScale(scale, precision)
-        hud.place(drag.left, drag.top, baseWidth * hud.state.scale, baseHeight * hud.state.scale, screenWidth, screenHeight, guiScale, true)
+        if (hud.getSlot() == hud) {
+            hud.place(drag.left, drag.top, baseWidth * hud.state.scale, baseHeight * hud.state.scale, screenWidth, screenHeight, guiScale, true)
+        }
     } else if (drag.type == "slider") {
         hud.state.scale = Hud.clampScale(sliderValue((mouseX - drag.sliderX) / SLIDER_WIDTH))
     }
@@ -464,11 +466,12 @@ const nudge = (hud, dx, dy) => {
     const entry = findEntry(hud)
     if (!entry) return
     const step = ZKeys.isShiftDown() ? 10 : ZKeys.isAltDown() ? 5 : ZKeys.isCtrlDown() ? 1 / editor.guiScale : 1
-    const before = Hud.copyState(hud.state)
+    const slot = hud.getSlot()
+    const before = Hud.copyState(slot.state)
     const rect = entry.rect
-    hud.place(rect.x + dx * step, rect.y + dy * step, rect.width, rect.height, editor.screenWidth, editor.screenHeight, editor.guiScale, false)
+    slot.place(rect.x + dx * step, rect.y + dy * step, rect.width, rect.height, editor.screenWidth, editor.screenHeight, editor.guiScale, false)
     relayout()
-    commitMerged(hud, "nudge", before)
+    commitMerged(slot, "nudge", before)
 }
 
 const scaleBy = (hud, direction) => {

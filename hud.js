@@ -30,6 +30,7 @@ const hudsById = KeepOnReload("hudsById", new Map())
 const textWidthCache = new Map()
 let isEditorOpen = () => false
 let chatTargets = []
+let shownContents = new Map()
 
 const hiddenScreenRules = [
     { modId: "skyblocker", classIncludes: "profileviewer" },
@@ -185,18 +186,30 @@ export const contains = (rect, x, y) => x >= rect.x && x < rect.x + rect.width &
 const snapToPixel = (position, size, screenSize, guiScale) => Math.round(Math.min(Math.max(position, 0), Math.max(0, screenSize - size)) * guiScale) / guiScale
 
 export const layoutHuds = (items, screenWidth, screenHeight, guiScale) => {
-    const contents = new Map()
-    items.forEach(item => contents.set(item.hud, item.content))
+    shownContents = new Map()
+    items.forEach(item => shownContents.set(item.hud, item.content))
     const resolved = new Set()
-    const resolve = (hud, depth) => {
+    const resolve = (hud) => {
         if (resolved.has(hud)) return hud.rect
         resolved.add(hud)
-        const parent = depth < MAX_ATTACH_DEPTH ? hud.getParent() : null
-        const parentRect = parent ? resolve(parent, depth + 1) : null
-        const content = contents.has(hud) ? contents.get(hud) : hud.getContent(true)
-        return hud.layout(content, screenWidth, screenHeight, guiScale, parentRect)
+        const slot = hud.getSlot()
+        const parent = slot.getShownParent()
+        const parentRect = parent ? resolve(parent) : null
+        return hud.layout(shownContents.get(hud), screenWidth, screenHeight, guiScale, slot.state, parentRect)
     }
-    items.forEach(item => resolve(item.hud, 0))
+    items.forEach(item => resolve(item.hud))
+}
+
+const findShownHud = (hud, depth) => {
+    if (shownContents.has(hud)) return hud
+    if (depth >= MAX_ATTACH_DEPTH) return null
+    for (let i = 0; i < huds.length; i++) {
+        let child = huds[i]
+        if (child.getParent() != hud) continue
+        let shown = findShownHud(child, depth + 1)
+        if (shown) return shown
+    }
+    return null
 }
 
 export class HudElement {
@@ -304,6 +317,21 @@ export class HudElement {
         return attach ? hudsById.get(attach.to) ?? null : null
     }
 
+    getShownParent() {
+        const parent = this.getParent()
+        return parent ? findShownHud(parent, 0) : null
+    }
+
+    getSlot() {
+        let slot = this
+        for (let depth = 0; depth < MAX_ATTACH_DEPTH; depth++) {
+            let parent = slot.getParent()
+            if (!parent || shownContents.has(parent) || findShownHud(parent, 0) != this) return slot
+            slot = parent
+        }
+        return slot
+    }
+
     isAttachedTo(other) {
         let parent = this.getParent()
         for (let depth = 0; parent && depth < MAX_ATTACH_DEPTH; depth++) {
@@ -313,7 +341,7 @@ export class HudElement {
         return false
     }
 
-    layout(content, screenWidth, screenHeight, guiScale, parentRect) {
+    layout(content, screenWidth, screenHeight, guiScale, position, parentRect) {
         const state = this.state
         const minimized = state.minimized
         let width = 0
@@ -322,15 +350,15 @@ export class HudElement {
             width = minimized ? this.minimizedWidth() : content.width * state.scale
             height = minimized ? MINIMIZED_HEIGHT : content.height * state.scale
         }
-        const attach = state.attach
+        const attach = position.attach
         let x
         let y
         if (attach && parentRect) {
             x = parentRect.x + attach.parentX * parentRect.width - attach.selfX * width + attach.x
             y = parentRect.y + attach.parentY * parentRect.height - attach.selfY * height + attach.y
         } else {
-            x = state.anchorX * (screenWidth - width) + state.x
-            y = state.anchorY * (screenHeight - height) + state.y
+            x = position.anchorX * (screenWidth - width) + position.x
+            y = position.anchorY * (screenHeight - height) + position.y
         }
         const rect = this.rect
         rect.x = snapToPixel(x, width, screenWidth, guiScale)
@@ -354,7 +382,7 @@ export class HudElement {
         state.x = x - state.anchorX * (screenWidth - width)
         state.y = y - state.anchorY * (screenHeight - height)
         const attach = state.attach
-        const parent = this.getParent()
+        const parent = this.getShownParent()
         if (!attach || !parent) return
         const parentRect = parent.rect
         attach.x = x - (parentRect.x + attach.parentX * parentRect.width - attach.selfX * width)
@@ -498,7 +526,11 @@ register("RenderHudOverlay", (drawContext) => {
             drawContent(drawContext, items[i].content, rect)
             if (hovered) {
                 let button = hud.minimizeButton()
-                drawIconButton(drawContext, button, "minimize", contains(button, mouseX, mouseY))
+                let isButtonHovered = contains(button, mouseX, mouseY)
+                drawIconButton(drawContext, button, "minimize", isButtonHovered)
+                if (!isButtonHovered && items[i].content.drawTooltip) {
+                    items[i].content.drawTooltip(drawContext, (mouseY - rect.y) / rect.scale, mouseX, mouseY)
+                }
             }
         }
         if (inChat) {

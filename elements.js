@@ -1039,7 +1039,8 @@ export const getUnorderedListLineCount = (option) => {
 export const drawUnorderedList = (drawContext, mx, my, x, y, width, option, mouseOver, drawTooltip) => {
     const notesEnabled = !!getListNotes(option)
     const TryAddNewListValue = () => {
-        const newValue = Utils.getInput(option).text
+        const inputText = Utils.getInput(option).text
+        const newValue = option.extra.trim ? inputText.trim() : inputText
         if (notesEnabled && option.noteTarget != null) {
             option.old = JSON.parse(JSON.stringify(option.value))
             setUnorderedListNote(option, option.noteTarget, newValue)
